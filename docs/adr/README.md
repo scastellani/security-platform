@@ -1,0 +1,20 @@
+# Architecture Decision Records
+
+One file per decision: what we chose, why, what it costs, and how we'd roll it out to other teams.
+Write an ADR whenever you add or change a security control. Supersede old ones instead of editing history.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-containers-run-as-numeric-non-root-uid.md) | Containers run as a numeric non-root UID | Accepted |
+| [0002](0002-config-from-environment-fail-closed.md) | Config from the environment; fail closed without secrets | Accepted |
+| [0003](0003-structured-logs-telemetry-contract.md) | Structured JSON logs with a fixed field set | Accepted |
+
+## Template
+```
+# NNNN: Title
+- Status: Proposed | Accepted | Superseded by NNNN
+- Date: YYYY-MM-DD
+## Context      (what problem, what forces)
+## Decision     (what we do)
+## Consequences (tradeoffs, what gets harder, how we roll it out)
+```

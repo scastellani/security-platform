@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.env.*
+# scan outputs (keep receipts in labs/NN/NOTES.md instead)
+*.sarif
+sbom*.json
+# terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+tf.plan
+plan.json
+
+# personal notes, never public
+*.pdf
+private/

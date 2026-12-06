@@ -1,0 +1,8 @@
+# Every path has an owner. M8's vulnrouter uses this file to route findings.
+# Personal account for now: all paths are owned by @scastellani. Teams (@org/payroll etc.) need a
+# GitHub organization; if this repo moves into one, swap these for teams. The routing logic won't change.
+*                       @scastellani
+/app/                   @scastellani
+/.github/               @scastellani
+/infra/                 @scastellani
+/policy/                @scastellani
