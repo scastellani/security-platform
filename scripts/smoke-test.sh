@@ -24,6 +24,11 @@ code=$(printf 'Authorization: Bearer %s' "$token" | curl -s -o /dev/null -w '%{h
 set -x
 test "$code" = 200
 test "$(docker exec "$name" id -u)" = 10001
+# The server must start cleanly: a 200 doesn't prove there were no errors (gunicorn 27's control socket
+# failed with Permission denied while serving fine, #73).
+if docker logs "$name" 2>&1 | grep -F "[ERROR]"; then
+  echo "FAIL: server logged errors"; exit 1
+fi
 # fail closed: prod without a secret must refuse to start. Explicit if, because `set -e` ignores a `! cmd` line.
 if docker run --rm -e APP_ENV=prod "$IMAGE" python -c "from payroll_api.config import load_config; load_config()"; then
   echo "FAIL: prod config loaded without API_TOKEN"; exit 1

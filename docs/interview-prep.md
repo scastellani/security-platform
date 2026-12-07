@@ -121,14 +121,14 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **Takeaway line:** "Required check names are an API. Changing one is a breaking change for every open PR, so it
   gets a rollout plan, not a surprise."
 
-### 13. The smoke test passed, and the logs still had an error in them (M2, PR #71)
+### 13. The smoke test passed, and the logs still had an error in them (M2, PR #71 → #73)
 - **Situation:** running the smoke script locally instead of only in CI.
 - **Found two things CI was hiding:** (1) `set -x` printed the bearer token. The CI log happened to show `***`, so it
   looked fine there. (2) gunicorn 27 logged `[ERROR] Control server error: Permission denied: '/home/app'`.
   gunicorn 25.1 had added a **runtime control socket, on by default** (adjust workers, reload, shut down). Our non-root
   user has no home directory, so it failed, and the server ran anyway.
 - **Action:** token passed via stdin with tracing off (0 occurrences after). The control socket is disabled explicitly
-  in a follow-up PR, and the smoke test now fails on server `[ERROR]` lines.
+  (`--no-control-socket`, #73), and the smoke test now fails on server `[ERROR]` lines (shown red first, then green).
 - **Takeaway line:** "A major upgrade quietly added a management interface. Our hardening blocked it by accident.
   I'd rather block it on purpose, and have a test that notices the next time."
 

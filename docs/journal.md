@@ -96,3 +96,10 @@ Decision record: ADR 0006 (ownership split, SHA-pinned versions, caller contract
   read the live required contexts back from the API.
 - **Break-it (#72):** planted `pyyaml==5.3.1` → `security / sca (trivy fs)` **and** `security / container (trivy image)`
   failed (`CVE-2020-14343 CRITICAL, fixed 5.4`), PR `BLOCKED`. The gate survived the refactor. Closed unmerged.
+
+## 2026-12-07: #73 gunicorn control socket off; smoke test fails on server errors
+- Test first: smoke test now fails on any `[ERROR]` in the server log. Against the current image: exit 1,
+  `[ERROR] Control server error: [Errno 13] Permission denied: '/home/app'`.
+- Fix: `--no-control-socket` in the Dockerfile CMD (gunicorn ≥25.1 management socket: reload, resize, shut down).
+  Rebuilt → `Starting gunicorn 27.0.1`, no errors, smoke test passed.
+- Lesson: a major-version bump can add an interface, not just fix bugs. Read the changelog for "new, on by default".
