@@ -16,6 +16,9 @@ record which template version it came from.
   (re-renders old and new template versions with the service's own inputs and applies the difference as a 3-way
   merge), and opens a PR. If part of the update can't apply, the PR opens as a draft listing the `.rej` files.
   Targets are full SHAs, never tags or branches.
+- **Pipeline bumps travel the same way.** cruft re-renders with each service's *stored* inputs, so a new
+  `pipeline_sha` default reaches only new services. To move existing ones, the rollout also updates the stored input:
+  `CRUFT_VARS='{"pipeline_sha": …, "pipeline_version": …}' rollout-template.sh update <template sha>`.
 - **Adoption report:** `scripts/rollout-template.sh report` lists each service's template commit and whether the
   template's own directory has changed since.
 - **Security fixes go in code, not in alerts.** Alerts and dismissals are per repo, so a justified suppression is an
@@ -29,3 +32,9 @@ record which template version it came from.
   has updates built in but would mean rewriting the templates. Revisit if cruft breaks on a cookiecutter upgrade.
 - Not automated yet: running the rollout on each template release, and auto-merging template PRs (that would need
   the M9 auto-merge rules: green checks, low-risk diff).
+- **Code scanning doesn't honor SARIF `suppressions`** (observed: Semgrep's `{state: accepted}` kept ledger-api alert
+  #1 open; GitHub's SARIF docs don't mention the property). pipeline-v1.1.0 moves suppressed results into the job
+  summary before upload.
+- **Two update channels for one line:** Dependabot (`github-actions`) may also propose bumping the pipeline pin,
+  which would leave `.cruft.json` out of step with the workflow. Not yet observed; if it happens, ignore
+  `scastellani/security-platform` in the services' Dependabot config and let the rollout own the pin.

@@ -5,8 +5,8 @@
   "description": "A service generated from the security-platform golden path.",
   "owner": "@scastellani",
   "platform_repo": "scastellani/security-platform",
-  "pipeline_version": "pipeline-v1.0.0",
-  "pipeline_sha": "8a8036c8c8d877f0e37a12722a3fdc1b12849a9a",
+  "pipeline_version": "pipeline-v1.1.0",
+  "pipeline_sha": "dd1607b60b3f4341caddeba7977fba63b9de3d47",
   "__prompts__": {
     "service_name": "Service name (human readable)",
     "owner": "Owning team or user (@handle), used in CODEOWNERS",

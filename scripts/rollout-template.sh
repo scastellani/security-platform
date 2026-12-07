@@ -3,6 +3,9 @@
 #
 #   bash scripts/rollout-template.sh report                      # which template commit is each service on?
 #   bash scripts/rollout-template.sh update <commit-sha> [repo]  # open a PR in each service updating it to <sha>
+#   CRUFT_VARS='{"pipeline_sha": "<sha>", "pipeline_version": "pipeline-vX.Y.Z"}' bash scripts/rollout-template.sh update ...
+#     also changes inputs stored in each .cruft.json. Needed for a pipeline bump: cruft re-renders with the service's
+#     stored inputs, so a new default in cookiecutter.json alone never reaches existing services.
 #
 # Services: repos with the GitHub topic "golden-path" (set by each service's apply-repo-settings.sh), or listed.
 # Each service records its template + commit in .cruft.json; `cruft update` re-renders both versions with the
@@ -18,8 +21,11 @@ repos() {
   gh search repos --owner "$owner" --topic golden-path --json fullName -q '.[].fullName'
 }
 
-cruft_field() { # repo field → value from the service's .cruft.json on its default branch
-  gh api "repos/$1/contents/.cruft.json" -H "Accept: application/vnd.github.raw" -q ".$2" 2>/dev/null || true
+cruft_field() { # repo field → value from the service's .cruft.json on its default branch; empty if there is none
+  local out
+  # On a 404, gh prints the error JSON to stdout: discard it rather than mistake it for a value.
+  out=$(gh api "repos/$1/contents/.cruft.json" -H "Accept: application/vnd.github.raw" -q ".$2" 2>/dev/null) || return 0
+  printf '%s' "$out"
 }
 
 report() {
@@ -50,7 +56,9 @@ update() {
     cd "$work/${r#*/}"
     branch="template/update-${target:0:7}"
     git switch -q -c "$branch"
-    "$cruft" update --skip-apply-ask --checkout "$target"
+    vars=()
+    [ -n "${CRUFT_VARS:-}" ] && vars=(--variables-to-update "$CRUFT_VARS")
+    "$cruft" update --skip-apply-ask --checkout "$target" "${vars[@]}"
     if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then
       echo "already up to date"; cd - >/dev/null; continue
     fi
