@@ -1,5 +1,8 @@
 """payroll-api: the sample service every security control in this lab runs against."""
 import hmac
+import subprocess
+
+import yaml
 import json
 import logging
 import time
@@ -93,5 +96,16 @@ def create_app(config: Config | None = None) -> Flask:
         if emp is None:
             return jsonify(error="not found"), 404
         return jsonify(emp)
+
+    # PLANTED (break-it): command injection + unsafe deserialization
+    @app.get("/admin/ping")
+    def ping():
+        host = request.args.get("host", "127.0.0.1")
+        out = subprocess.run(f"ping -c 1 {host}", shell=True, capture_output=True, text=True)
+        return out.stdout
+
+    @app.post("/admin/import")
+    def import_config():
+        return jsonify(yaml.load(request.data, Loader=yaml.Loader))
 
     return app
