@@ -10,6 +10,7 @@ Write an ADR whenever you add or change a security control. Supersede old ones i
 | [0003](0003-structured-logs-telemetry-contract.md) | Structured JSON logs with a fixed field set | Accepted |
 | [0004](0004-repo-settings-as-code.md) | Repo security settings as code | Accepted |
 | [0005](0005-ci-security-gate-policy.md) | CI security gate policy | Accepted |
+| [0006](0006-golden-path-reusable-workflow.md) | Security pipeline ships as a versioned reusable workflow | Accepted |
 
 ## Template
 ```
