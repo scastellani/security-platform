@@ -8,6 +8,8 @@ class Config:
     env: str
     log_level: str
     api_token: str  # in M5 this is injected from AWS Secrets Manager
+    # How many reverse proxies (load balancers) sit in front of the app. 0 = trust no X-Forwarded-For.
+    trusted_proxy_hops: int = 0
 
 
 def load_config() -> Config:
@@ -20,4 +22,5 @@ def load_config() -> Config:
         env=env,
         log_level=os.environ.get("LOG_LEVEL", "INFO"),
         api_token=token or "dev-only-token",
+        trusted_proxy_hops=int(os.environ.get("TRUSTED_PROXY_HOPS", "0")),
     )

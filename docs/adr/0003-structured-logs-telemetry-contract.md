@@ -14,4 +14,4 @@ Every request is logged as one JSON line with `ts, level, msg, request_id, metho
 ## Consequences
 - D&R can write detections against stable field names (formalized as the telemetry contract in M10).
 - Adding a field is cheap; renaming one is a breaking change for detections, so treat it like an API.
-- `source_ip` behind a load balancer needs `X-Forwarded-For` handling (ProxyFix) once deployed: tracked as follow-up.
+- `source_ip` behind a load balancer: handled by `TRUSTED_PROXY_HOPS` (ProxyFix, #9). Default 0 trusts no `X-Forwarded-For`, so clients can't forge their logged IP; set it to the number of proxies in front of the app.

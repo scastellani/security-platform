@@ -6,6 +6,7 @@ import time
 import uuid
 
 from flask import Flask, g, jsonify, request
+from werkzeug.middleware.proxy_fix import ProxyFix
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 from .config import Config, load_config
@@ -36,6 +37,10 @@ class JsonFormatter(logging.Formatter):
 def create_app(config: Config | None = None) -> Flask:
     config = config or load_config()
     app = Flask(__name__)
+    if config.trusted_proxy_hops > 0:
+        # Trust exactly N hops of X-Forwarded-For (taken from the right). Anything further left was
+        # supplied by the client and could be forged, so it never becomes request.remote_addr.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=config.trusted_proxy_hops, x_proto=1)
 
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())

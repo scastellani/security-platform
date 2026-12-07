@@ -37,3 +37,30 @@ def test_prod_refuses_to_start_without_secret(monkeypatch):
 def test_metrics_exposed(client):
     client.get("/healthz")
     assert b"http_requests_total" in client.get("/metrics").data
+
+
+# --- #9: X-Forwarded-For handling -------------------------------------------------
+def _logged_source_ip(app, caplog, headers):
+    import json, logging
+    caplog.set_level(logging.INFO, logger="payroll_api")
+    app.test_client().get("/healthz", headers=headers, environ_base={"REMOTE_ADDR": "10.0.0.5"})
+    line = [r for r in caplog.records if r.getMessage() == "request"][-1]
+    return line.ctx["source_ip"]
+
+
+def test_spoofed_xff_ignored_when_no_proxy_trusted(caplog):
+    # Default: no proxy in front, so a client-supplied X-Forwarded-For is a lie we must not log.
+    app = create_app(Config(env="test", log_level="INFO", api_token=TOKEN, trusted_proxy_hops=0))
+    assert _logged_source_ip(app, caplog, {"X-Forwarded-For": "6.6.6.6"}) == "10.0.0.5"
+
+
+def test_xff_used_when_behind_one_trusted_proxy(caplog):
+    # Behind one load balancer: take the address the LB appended (rightmost), not attacker-supplied ones.
+    app = create_app(Config(env="test", log_level="INFO", api_token=TOKEN, trusted_proxy_hops=1))
+    ip = _logged_source_ip(app, caplog, {"X-Forwarded-For": "6.6.6.6, 203.0.113.7"})
+    assert ip == "203.0.113.7"
+
+
+def test_trusted_proxy_hops_from_env(monkeypatch):
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "1")
+    assert load_config().trusted_proxy_hops == 1
