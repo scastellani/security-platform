@@ -70,7 +70,7 @@ jobs:
           docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
           docker run --rm -v "$PWD:/mnt" "$SHELLCHECK_IMAGE" scripts/smoke-test.sh scripts/apply-repo-settings.sh
 
-      - name: SAST on the rendered code (the main pipeline can't parse Jinja)
+      - name: SAST on the rendered code (raw Jinja doesn't fully parse)
         working-directory: ${{ runner.temp }}/out/template-check
         run: semgrep scan --config p/default --metrics=off --severity ERROR --error --quiet .
 

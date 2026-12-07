@@ -56,6 +56,10 @@
           {
             "context": "container (trivy image)",
             "integration_id": 15368
+          },
+          {
+            "context": "template (python-service)",
+            "integration_id": 15368
           }
         ]
       }

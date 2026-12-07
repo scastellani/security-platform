@@ -103,3 +103,25 @@ Decision record: ADR 0006 (ownership split, SHA-pinned versions, caller contract
 - Fix: `--no-control-socket` in the Dockerfile CMD (gunicorn ≥25.1 management socket: reload, resize, shut down).
   Rebuilt → `Starting gunicorn 27.0.1`, no errors, smoke test passed.
 - Lesson: a major-version bump can add an interface, not just fix bugs. Read the changelog for "new, on by default".
+
+## 2026-12-07: M2 #18 service template (PR #75)
+**Built:** `templates/python-service/` (cookiecutter 2.7.1, published 2026-03-04, past the cooldown). It renders a service
+with the app security defaults, hardened Dockerfile, caller workflow pinned to the pipeline SHA (`8a8036c…`, pipeline-v1.0.0),
+Dependabot, CODEOWNERS, ruleset, pre-commit, smoke test and inherited ADRs 0001–0004. Decision record: ADR 0007.
+- **Rendered locally** (`cookiecutter --no-input … service_name="Inventory API"`): no leftover Jinja, `8 passed`,
+  actionlint + shellcheck clean, image built, smoke test passed (`Starting gunicorn 27.0.1`, no `[ERROR]`).
+- **Caught myself:** the first version of the validation hook pasted inputs into Python string literals, so a `"`
+  in an input could run code inside the validator. Switched to `| jsonify`. Break-it: `owner=@x", open(…pwned.txt…)…`
+  → `must be an @user or @org/team handle`, no `pwned.txt`.
+- **Break-it on inputs:** `../escaped` → rejected, and cookiecutter removed the directory it had created (validation runs
+  *after* the output dir exists; `generate.py:378` only deletes what it created). `pipeline_sha=pipeline-v1.0.0` →
+  `must be a full 40-character commit SHA`. A slug with `/` crashed before the hook and left an empty `api;touch` dir.
+- **Template CI** (`template (python-service)`, 47s): bad-input refusals, render, generated tests, lint, Semgrep on
+  the rendered code, build + smoke test. Added as a required check.
+- **Checked a claim before writing it down:** "Semgrep can't parse the template". Ran Semgrep 1.186.0 on `templates/`:
+  `main.py` / `config.py` parse fine, the templated workflow is a syntax error, `wsgi.py` partially parses. So scanning
+  the rendered output is needed, but my first wording overstated it.
+- **Semgrep finding I'd been ignoring:** `dependabot-missing-cooldown` on every Dependabot entry. Alerts #247–249 had
+  been open on main since M1 (WARNING, so non-blocking by design), next to ~20 other open alerts nobody triaged.
+  We cool down tool binaries for 2 weeks but let Dependabot propose same-day releases. Fixed: `cooldown: { default-days: 7 }`
+  on all entries, in the repo and the template. Unread alerts are the case for M8 routing.
