@@ -148,6 +148,23 @@ jobs:
           persist-credentials: false
       - name: Build image
         run: docker build -t "payroll-api:${GITHUB_SHA}" .
+      - name: Smoke test (the real server, not the test client)
+        # Unit tests use Flask's test client, so they never start gunicorn. This catches broken runtime
+        # upgrades (e.g. a gunicorn major bump) and proves the hardening actually ships.
+        run: |
+          token=$(openssl rand -hex 16)
+          docker run -d --name smoke -p 8080:8080 -e APP_ENV=prod -e API_TOKEN="$token" "payroll-api:${GITHUB_SHA}"
+          for i in $(seq 1 30); do curl -sf localhost:8080/healthz >/dev/null && break; sleep 1; done
+          set -x
+          curl -sf localhost:8080/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/employees/e1)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" localhost:8080/employees/e1)" = 200
+          test "$(docker exec smoke id -u)" = 10001
+          # fail closed: prod without a secret must refuse to start
+          ! docker run --rm -e APP_ENV=prod "payroll-api:${GITHUB_SHA}" python -c "from payroll_api.config import load_config; load_config()"
+      - name: Smoke test logs
+        if: always()
+        run: docker logs smoke 2>&1 | tail -20 || true
       - name: Install trivy (version + checksum pinned)
         run: |
           f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
