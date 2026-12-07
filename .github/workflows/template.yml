@@ -58,6 +58,12 @@ jobs:
           git init -q   # actionlint needs a repo root, like a real generated service
           if grep -rnE '\{\{ *cookiecutter|\{%' . ; then echo "::error::unrendered Jinja"; exit 1; fi
 
+      - name: Required checks match the workflows (this repo and the generated service)
+        # A required check nobody reports blocks every merge; a job not required isn't enforced (PR #71 → #75).
+        run: |
+          python scripts/check-required-checks.py . .github/workflows/security-pipeline.yml
+          python scripts/check-required-checks.py "$RUNNER_TEMP/out/template-check" .github/workflows/security-pipeline.yml
+
       - name: Generated service tests
         working-directory: ${{ runner.temp }}/out/template-check
         run: |

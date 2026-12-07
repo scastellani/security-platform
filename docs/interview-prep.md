@@ -163,6 +163,21 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **Takeaway line:** "Report-don't-block only works if someone reads the report. That's why findings need routing
   to owners with SLAs (M8), not just a Security tab."
 
+### 17. Settings as code drifted anyway, and I was the cause (M2, PR #71 → #75)
+- **Situation:** the ruleset lives in git and is applied by a script, specifically so live settings can't drift from code.
+- **What happened:** in #71 I changed the required check names and applied them live, then made a break-it branch and
+  committed with `git commit -am`. The ruleset change went into the throwaway commit. Live was right, git was wrong.
+  An hour later, #75 re-applied the file from git, and every PR was blocked. The template had also copied the stale
+  file, so every new service would have been born unmergeable.
+- **How I found the cause:** `git log -- .github/rulesets/main.json` (no commit since #64), then `git reflog` showed
+  the sequence.
+- **Action:** fixed both files, then made the class of bug impossible to merge: a script derives the check names the
+  workflows actually produce and fails if the ruleset requires one nobody reports or misses one. Tested against the
+  stale file: it fails with the exact errors. Opened #77 for live-vs-file drift detection.
+- **Takeaway line:** "Settings as code only works if the apply step runs from what's merged. Mine ran from my
+  working copy. Now there's a test for the file, and the next step is a drift check on the live state."
+- **Why tell this one:** it shows root-cause analysis, owning a mistake, and fixing the class of bug, not just the instance.
+
 ---
 
 ## Questions to expect
@@ -230,6 +245,9 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **How do template fixes reach existing services?** They don't automatically. The pipeline part reaches them by a
   SHA bump (Dependabot). For the copied parts, run a rollout: open PRs to each service (M2 #20), or use a tool like
   cruft that tracks the template version and diffs updates.
+- **How do you keep required checks in sync with workflows?** Derive them, don't hand-maintain them: a script reads the
+  workflows (including `<job> / <called job>` names from reusable workflows) and fails CI if the ruleset requires a
+  check nobody reports (blocks every merge) or omits one (not enforced).
 - **Dependabot cooldown?** Version updates wait N days after a release, because malicious or broken releases are
   usually pulled within days. Security updates aren't delayed. Same idea as a cooldown before adopting new scanner versions.
 - **Can Dependabot keep a cookiecutter template current?** Not directly: `{{cookiecutter.x}}` in the directory reads as

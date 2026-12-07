@@ -129,3 +129,17 @@ Dependabot, CODEOWNERS, ruleset, pre-commit, smoke test and inherited ADRs 0001�
   `The property '#/updates/3/directory' must not include a glob pattern`. `{{ }}` reads as a glob, and an invalid config
   stops *all* version updates. Removed those entries. Confirmed the template's pins are identical to payroll-api's
   (requirements, base digest, action SHAs). Sync follow-up: #76.
+- **Regression I caused in #71, found at merge time:** `gh pr merge 75` → `BLOCKED`. The live ruleset required
+  `sast (semgrep)` again. Cause (from `git reflog` and `git log -- .github/rulesets/main.json`): in #71 I edited the
+  ruleset, applied it live, then created the break-it branch and committed with `git commit -am`, which swept the
+  uncommitted ruleset change into the throwaway commit `6b6c3f8`. The #71 commit message still said "ruleset check
+  names", and that was false. So live was right and git was wrong for about an hour, until this PR re-applied the stale file.
+- **Same bug, worse, in the template:** its `main.json` was copied from that stale file, so every generated service
+  would have required checks that never report: unmergeable on day one. Template CI couldn't see it.
+- **Fix:** restored the `security / …` names in both files and re-applied (read back from the API).
+  New `scripts/check-required-checks.py` derives the check names the workflows actually produce (including
+  `<job id> / <called job>` for the reusable pipeline) and fails on any mismatch in either direction. Tested on 3 cases:
+  this repo (pass), the stale file from main (fails: 4 "never reported", 5 "not enforced"), and the rendered template (pass).
+  Runs in template CI on both. Live-vs-file drift detection: #77.
+- Process change: stage explicit paths and review `git diff --cached` before committing. No more `-a` on
+  branches that carry unrelated changes.

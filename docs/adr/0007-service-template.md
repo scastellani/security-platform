@@ -30,7 +30,8 @@ validator itself.
 traversal, quote breakout, tag-for-SHA) and expects a refusal, with nothing rendered. Then it renders the template
 and checks for leftover Jinja, runs the generated tests, actionlint and shellcheck, Semgrep on the *rendered* code
 (on the raw template, the main pipeline's Semgrep hits a syntax error in the templated workflow and only
-partially parses `wsgi.py`), and builds and smoke-tests the generated image.
+partially parses `wsgi.py`), builds and smoke-tests the generated image, and checks that the ruleset's required checks match what the
+workflows produce (`scripts/check-required-checks.py`), for both the generated service and this repo.
 
 ## Consequences
 - **Copies drift.** Once generated, a service no longer follows the template. Template fixes reach existing services
