@@ -72,6 +72,28 @@ jobs:
         run: |
           semgrep scan --config "$SEMGREP_CONFIG" --metrics=off \
             --sarif-output=semgrep.sarif --json-output=semgrep.json --quiet
+      - name: Move in-code suppressions out of the SARIF (listed in the job summary instead)
+        # Semgrep writes `nosemgrep` findings into SARIF with `suppressions: [{state: accepted}]`, and code scanning
+        # still keeps them as open alerts (seen in ledger-api, #20). The justification lives in the code, reviewed
+        # like any change; audit all suppressions with `semgrep --disable-nosem` or `grep -rn nosemgrep`.
+        if: always() && hashFiles('semgrep.sarif') != ''
+        run: |
+          python - <<'EOF'
+          import json, os
+          d = json.load(open("semgrep.sarif"))
+          dropped = []
+          for run in d["runs"]:
+              results = run.get("results", [])
+              dropped += [r for r in results if r.get("suppressions")]
+              run["results"] = [r for r in results if not r.get("suppressions")]
+          json.dump(d, open("semgrep.sarif", "w"))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(f"### Semgrep: {len(dropped)} finding(s) suppressed in code (nosemgrep)\n")
+              for r in dropped:
+                  loc = r["locations"][0]["physicalLocation"]
+                  f.write(f"- `{r['ruleId']}` at `{loc['artifactLocation']['uri']}:{loc['region']['startLine']}`\n")
+          print(f"suppressed in code: {len(dropped)}")
+          EOF
       - name: Upload SARIF
         if: always() && hashFiles('semgrep.sarif') != ''
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
