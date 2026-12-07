@@ -22,6 +22,20 @@ import (
 	"github.com/{{ cookiecutter.github_org }}/{{ cookiecutter.service_slug }}/internal/config"
 )
 
+// Golden path: metric labels must come from a bounded set. The HTTP method is client-controlled (any token is
+// legal), so unknown methods collapse into "OTHER"; otherwise each junk method creates a series that's never freed.
+var knownMethods = map[string]bool{
+	http.MethodGet: true, http.MethodHead: true, http.MethodPost: true, http.MethodPut: true,
+	http.MethodPatch: true, http.MethodDelete: true, http.MethodOptions: true,
+}
+
+func methodLabel(m string) string {
+	if knownMethods[m] {
+		return m
+	}
+	return "OTHER"
+}
+
 // Golden path: accept a caller's request ID only if it looks like one, so clients can't stuff logs.
 var validRequestID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
@@ -97,7 +111,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		path = "unmatched"
 	}
 	s.mu.Lock()
-	s.counter[fmt.Sprintf("%s|%s|%d", r.Method, path, rec.status)]++
+	s.counter[fmt.Sprintf("%s|%s|%d", methodLabel(r.Method), path, rec.status)]++
 	s.mu.Unlock()
 	s.log.Info("request",
 		"request_id", rid, "method", r.Method, "path", r.URL.Path, "status", rec.status,
@@ -157,6 +171,8 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(&b, "http_requests_total{method=%q,path=%q,status=%q} %d\n", p[0], p[1], p[2], s.counter[k])
 	}
 	s.mu.Unlock()
+	// text/plain + nosniff: browsers never render this as HTML, so Semgrep's XSS rule on this Write is a false
+	// positive (code scanning alert dismissed with this reason, PR #78). The labels are bounded (see methodLabel).
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	_, _ = w.Write([]byte(b.String()))
 }

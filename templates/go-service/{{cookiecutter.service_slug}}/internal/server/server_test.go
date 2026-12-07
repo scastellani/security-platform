@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -123,5 +124,17 @@ func TestLogsNeverContainTheToken(t *testing.T) {
 	do(s, "/v1/whoami", map[string]string{"Authorization": "Bearer " + token})
 	if strings.Contains(logs.String(), token) {
 		t.Fatal("token leaked into logs")
+	}
+}
+
+func TestMetricLabelsBoundedAgainstJunkMethods(t *testing.T) {
+	s, _ := newTest(0)
+	for i := 0; i < 200; i++ {
+		req := httptest.NewRequest("M"+strconv.Itoa(i), "/healthz", nil)
+		s.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	series := strings.Count(do(s, "/metrics", nil).Body.String(), "http_requests_total{")
+	if series > 2 { // one OTHER series for the junk, plus the /metrics request itself
+		t.Fatalf("%d metric series after 200 junk methods: client-controlled label cardinality", series)
 	}
 }
