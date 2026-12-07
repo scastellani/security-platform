@@ -42,19 +42,19 @@
             "integration_id": 15368
           },
           {
-            "context": "sast (semgrep)",
+            "context": "security / sast (semgrep)",
             "integration_id": 15368
           },
           {
-            "context": "sca (trivy fs)",
+            "context": "security / sca (trivy fs)",
             "integration_id": 15368
           },
           {
-            "context": "secrets (gitleaks)",
+            "context": "security / secrets (gitleaks)",
             "integration_id": 15368
           },
           {
-            "context": "container (trivy image)",
+            "context": "security / container (trivy image)",
             "integration_id": 15368
           }
         ]
