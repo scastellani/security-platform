@@ -20,4 +20,6 @@ COPY app/ .
 USER 10001
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "2", "wsgi:app"]
+# --no-control-socket: gunicorn >=25.1 opens a runtime management socket by default (reload, resize, shut down).
+# The orchestrator manages this process, so we don't ship an extra management interface (#73).
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "2", "--no-control-socket", "wsgi:app"]
