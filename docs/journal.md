@@ -173,3 +173,31 @@ Pins past the cooldown: setup-go v7.1.0 (2026-11-17), govulncheck v1.10.0 (2026-
   | A: only `html.EscapeString` | **fail**: 9 HIGH, all fixed | pass: 0 of 21 known reachable | pass: x/net not linked into the binary |
   | B: calls `html.Parse` | **fail** | **fail**: 10 vulns, trace `render.go:15 render.Parse calls html.Parse` | pass |
   Merge BLOCKED throughout; closed unmerged.
+
+## 2026-12-07: M2 #20 fix the template, roll it out (PR #80, ledger-api PR #2)
+**Fixes, tests red first in payroll-api** (11 tests: 3 failed, then 11 passed):
+- `Authorization: Bearer té…` → **500**, `TypeError: comparing strings with non-ASCII characters is not supported`
+  (`hmac.compare_digest` on str). Found while writing the tests. Now: compare SHA-256 digests of bytes → 401.
+- Bare token without `Bearer ` → **200**. Now 401. Junk HTTP methods → new series each. Now `OTHER`.
+- Same fixes in the Python template (11 passed after rendering; I didn't separately watch these go red).
+- Go template: Semgrep `/metrics` false positive suppressed inline (`// nosemgrep: <rule>` + reason). Semgrep 1.186.0
+  on the rendered service: 0 findings; with `--disable-nosem`: still found at server.go:178 (auditable).
+**Rollout tooling (ADR 0009):** cruft 2.16.0 (last release 2024-12: maintenance risk noted). Services carry
+`.cruft.json`; `scripts/rollout-template.sh report|update <sha>` finds them by the `golden-path` topic.
+- Rehearsal on a ledger-api clone: `cruft link … --checkout b4cd2b1` → `cruft diff --exit-code` = 0 (repo matches the
+  template exactly) → `cruft update --checkout <branch sha>` applied exactly server.go, server_test.go and
+  apply-repo-settings.sh, no conflicts.
+- Merged PR #80, tagged `template-v1.0.0` (b4cd2b1, what ledger-api came from) and `template-v1.1.0` (6a81e48).
+- `report`, first real run, failed with `Get "repos/…commits?path={\"message\":\"Not Found\"…`: on a 404, `gh api`
+  prints the error JSON to stdout and my `|| true` kept it. Fixed → `NOT LINKED (no .cruft.json)`.
+- ledger-api PR #2 (`cruft link` adoption) opened, and CI never started.
+**GitHub Actions outage, diagnosed before the status page showed it:**
+- PR opened/reopened → 0 runs, 0 check suites for the head commit. A `synchronize` push did create a run, and it ended
+  in `startup_failure` ("This run likely failed because of a workflow file issue").
+- Runs referenced the same pipeline SHA as runs that had passed, so it wasn't the reference.
+- **Control 1:** re-ran ledger-api's main run that was green at 18:52 (identical commit) → `startup_failure`.
+- **Control 2:** dispatched security-platform's own workflow (green at 19:12) → `startup_failure`. Account-wide.
+- githubstatus.com, a few minutes later: `Actions -> major_outage`, "Disruption with GitHub Actions", opened 19:29 UTC.
+  Our first failures were at ~19:15.
+- Effect: no bypass + required checks = nothing can merge anywhere. Nothing was urgent, so I waited, and wrote
+  `docs/runbooks/break-glass-merge.md` (not drilled).

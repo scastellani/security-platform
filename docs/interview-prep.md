@@ -15,7 +15,8 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 > Branch protection is code with no bypass, not even for me as admin. I proved each layer by planting a secret,
 > a vulnerable dependency, an old base image and a command injection, and watched each one get caught.
 > The pipeline ships as a versioned reusable workflow, so a new service gets it in one line.
-> A second service in Go, in its own repo, got the whole pipeline from one pinned line.
+> A second service in Go, in its own repo, got the whole pipeline from one pinned line, and template fixes
+> roll out to services as PRs that each service's own CI tests.
 > Next I'm layering on supply-chain signing, IaC and Kubernetes policy, and routing findings to owning teams."
 
 *(Update this as milestones land.)*
@@ -203,6 +204,28 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - Fixed in the template with a test that fails without the fix; the Python rollout is #20.
 - **Takeaway line:** "Triaging a false positive is still reading the code. Dismiss the finding, keep looking."
 
+### 21. Fix the template, roll it out to existing services (M2 #20, PR #80, ADR 0009)
+- **Situation:** three fixes found while building the Go service needed to reach payroll-api, both templates and
+  ledger-api. A template is a one-time copy, so editing it alone fixes only future services.
+- **Action:** fixed centrally with tests red first. Writing those tests exposed a fourth bug: `Bearer é` crashed with
+  a 500 (`hmac.compare_digest` raises on non-ASCII str). Then gave services provenance: `.cruft.json` records the
+  template commit and inputs, and `cruft update` re-renders old and new template versions and 3-way merges the
+  difference. A script finds services by a `golden-path` topic, reports who's behind, and opens one PR per service.
+- **Proof before trusting it:** linked ledger-api at the commit it came from, then `cruft diff --exit-code` = 0, so the
+  recorded inputs reproduce it exactly. The rehearsed update touched exactly the 3 intended files.
+- **Takeaway line:** "The platform opens the PR; the service's CI tests it; the service team merges it. That scales to
+  40 repos without anyone pushing to someone else's main."
+
+### 22. Diagnosing a CI platform outage before the status page did (M2 #20)
+- **What happened:** PR events produced no runs, then runs ended in `startup_failure`.
+- **How I narrowed it:** ruled out the workflow reference (same pipeline SHA as passing runs). Control 1: re-ran a
+  previously green run with identical code → failed. Control 2: dispatched a workflow in a *different* repo → failed.
+  So it was account-wide, not our change. GitHub declared an Actions major outage about 15 minutes after our first failure.
+- **Decision:** nothing was urgent, so I didn't break glass. I wrote the runbook for when something is: lift only
+  the required-checks rule, merge via PR, re-apply the ruleset from git immediately, verify after recovery.
+- **Takeaway line:** "No-bypass gates have a cost: when CI is down, nothing ships. You need a written, logged,
+  minimal break-glass path, and the discipline not to use it when you don't need to."
+
 ---
 
 ## Questions to expect
@@ -273,6 +296,15 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **How do you keep required checks in sync with workflows?** Derive them, don't hand-maintain them: a script reads the
   workflows (including `<job> / <called job>` names from reusable workflows) and fails CI if the ruleset requires a
   check nobody reports (blocks every merge) or omits one (not enforced).
+- **How do template fixes reach existing services?** Provenance + PRs. Each service records its template commit
+  (`.cruft.json`); `cruft update` applies the template diff as a 3-way merge; a script opens a PR per service, found
+  by a repo topic, and reports who's behind. Conflicts open as draft PRs: that's a conversation, not a force-push.
+- **Where do you suppress a false positive?** In code (`nosemgrep: <rule>` + reason), not by dismissing alerts.
+  Alerts are per repo; code suppressions ship with the template, get reviewed, and can be audited with `--disable-nosem`.
+- **Your gate has no bypass. What happens when CI is down?** Nothing merges. Break-glass: confirm the platform is down
+  (status page + a control re-run), open a ticket with a second approver, lift *only* the required-checks rule, merge
+  via PR, re-apply the ruleset from git immediately, re-run CI after recovery. Never delete the ruleset or add a
+  standing bypass.
 - **Dependabot cooldown?** Version updates wait N days after a release, because malicious or broken releases are
   usually pulled within days. Security updates aren't delayed. Same idea as a cooldown before adopting new scanner versions.
 - **Can Dependabot keep a cookiecutter template current?** Not directly: `{{cookiecutter.x}}` in the directory reads as
@@ -330,3 +362,6 @@ Sources: [Aqua Security](https://www.aquasec.com/blog/trivy-supply-chain-attack-
   variable itself. Small, but a true story about why you run the pipeline before trusting it.
 - Dependabot can't watch the template directory (`{{ }}` reads as a glob), so the template's pins are synced from
   payroll-api; that sync isn't automated yet (#76).
+- The break-glass runbook was written during a real outage, but I didn't break glass (nothing was urgent), so it's
+  undrilled. Say that.
+- The template rollout has one generated service to roll out to (ledger-api). The mechanics are real; the scale isn't.
