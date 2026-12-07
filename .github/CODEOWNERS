@@ -1,8 +1,18 @@
 # Every path has an owner. M8's vulnrouter uses this file to route findings.
-# Personal account for now: all paths are owned by @scastellani. Teams (@org/payroll etc.) need a
-# GitHub organization; if this repo moves into one, swap these for teams. The routing logic won't change.
-*                       @scastellani
-/app/                   @scastellani
-/.github/               @scastellani
-/infra/                 @scastellani
-/policy/                @scastellani
+# Later rules win, so specific paths go below the catch-all.
+# Personal account: all owners are @scastellani. In an org these become teams
+# (@org/platform, @org/payroll, @org/security). Only the handles change, not the structure.
+
+*                         @scastellani   # platform (default)
+/app/                     @scastellani   # payroll service team
+/tests/                   @scastellani   # payroll service team
+/docs/                    @scastellani   # platform
+/infra/                   @scastellani   # platform (M3)
+/policy/                  @scastellani   # security (M3, M6)
+
+# Security-sensitive paths: changes here change the guardrails themselves
+/.github/                 @scastellani   # security
+/.github/rulesets/        @scastellani   # security
+/.github/CODEOWNERS       @scastellani   # security (who owns ownership)
+/scripts/apply-repo-settings.sh @scastellani # security
+/Dockerfile               @scastellani   # platform + security
