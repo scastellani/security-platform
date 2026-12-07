@@ -1,0 +1,16 @@
+{
+  "service_name": "Example API",
+  "service_slug": "{{ cookiecutter.service_name.lower().replace(' ', '-') }}",
+  "description": "A service generated from the security-platform golden path.",
+  "github_org": "scastellani",
+  "owner": "@scastellani",
+  "platform_repo": "scastellani/security-platform",
+  "pipeline_version": "pipeline-v1.0.0",
+  "pipeline_sha": "8a8036c8c8d877f0e37a12722a3fdc1b12849a9a",
+  "__prompts__": {
+    "service_name": "Service name (human readable)",
+    "github_org": "GitHub org or user that will own the repo (Go module path)",
+    "owner": "Owning team or user (@handle), used in CODEOWNERS",
+    "pipeline_sha": "Commit SHA of the security pipeline to pin (leave the default unless the platform team says otherwise)"
+  }
+}

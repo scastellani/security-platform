@@ -16,7 +16,7 @@ docker build -t {{ cookiecutter.service_slug }}:dev . && IMAGE={{ cookiecutter.s
 ## First-day setup (once, after creating the GitHub repo)
 ```bash
 pip install pre-commit && pre-commit install   # gitleaks before every commit
-bash scripts/apply-repo-settings.sh             # protected main + required security checks
+bash scripts/apply-repo-settings.sh             # after the first push to main: protected main + required checks
 ```
 
 ## What you get
