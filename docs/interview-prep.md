@@ -14,6 +14,7 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 > tab as SARIF, and the gate blocks only on high or critical issues that have a fix, so engineers don't route around it.
 > Branch protection is code with no bypass, not even for me as admin. I proved each layer by planting a secret,
 > a vulnerable dependency, an old base image and a command injection, and watched each one get caught.
+> The pipeline ships as a versioned reusable workflow, so a new service gets it in one line.
 > Next I'm layering on supply-chain signing, IaC and Kubernetes policy, and routing findings to owning teams."
 
 *(Update this as milestones land.)*
@@ -98,6 +99,39 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
   Runtime major (gunicorn 27) → verify behavior first. Python 3.12 → 3.15 base → close, deliberate upgrade later.
 - **Takeaway line:** "Same bot, four different decisions. The rules are written down, so they can eventually be automated."
 
+### 11. Fix the template, not 40 repos (M2, PR #71, ADR 0006)
+- **Situation:** the security pipeline lived in one service's workflow. Every new service would copy it, and copies drift:
+  different scanner versions, different gates, fixes that land in one repo and never reach the others.
+- **Task:** make the pipeline something services *call*, not copy, without giving up control of the gate.
+- **Action:** moved scanners, pinned versions and gates into a reusable workflow (`workflow_call`). The service keeps
+  only triggers, its own tests and a smoke-test script. Kept the inputs small on purpose: gate thresholds are **not**
+  inputs, because every input is a way to weaken the gate. Callers pin a commit SHA; Dependabot delivers new versions
+  as PRs that the new pipeline itself tests.
+- **Result:** the caller went from 185 lines to 48. I proved the gate survived the refactor by planting a CRITICAL CVE:
+  two jobs failed and the PR was blocked (#72).
+- **Takeaway line:** "Central ownership of the gate, local ownership of the tests. A scanner upgrade is one change
+  plus a bot PR per repo, not 40 hand-written PRs."
+
+### 12. Renaming a check broke the merge gate, on purpose and in order (M2, PR #71)
+- **Situation:** jobs inside a called workflow are reported as `caller-job / job`, so every required check got renamed.
+- **What happened:** all checks green, PR still `BLOCKED`: the ruleset waited for `sast (semgrep)`, a name that would
+  never report again.
+- **Action:** predicted it, confirmed it, then rolled out in order: run the new pipeline on the PR → read the real
+  check names from the API → update the ruleset file → apply it → verify the live contexts → merge.
+- **Takeaway line:** "Required check names are an API. Changing one is a breaking change for every open PR, so it
+  gets a rollout plan, not a surprise."
+
+### 13. The smoke test passed, and the logs still had an error in them (M2, PR #71)
+- **Situation:** running the smoke script locally instead of only in CI.
+- **Found two things CI was hiding:** (1) `set -x` printed the bearer token. The CI log happened to show `***`, so it
+  looked fine there. (2) gunicorn 27 logged `[ERROR] Control server error: Permission denied: '/home/app'`.
+  gunicorn 25.1 had added a **runtime control socket, on by default** (adjust workers, reload, shut down). Our non-root
+  user has no home directory, so it failed, and the server ran anyway.
+- **Action:** token passed via stdin with tracing off (0 occurrences after). The control socket is disabled explicitly
+  in a follow-up PR, and the smoke test now fails on server `[ERROR]` lines.
+- **Takeaway line:** "A major upgrade quietly added a management interface. Our hardening blocked it by accident.
+  I'd rather block it on purpose, and have a test that notices the next time."
+
 ---
 
 ## Questions to expect
@@ -138,6 +172,25 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **Why also run on a schedule?** New CVEs are published against code that hasn't changed. Without a rescan, a quiet repo looks clean forever.
 - **How fast is it, and why does that matter?** ~40s, parallel jobs. A slow gate becomes the reason people skip it.
 
+### Golden path / reusable workflows
+- **Reusable workflow vs. composite action vs. template repo?** A composite action is a set of *steps* inside the
+  caller's job, so the caller still owns jobs, permissions and runners. A reusable workflow is whole *jobs* the platform
+  owns, including permissions and timeouts. A template repo is a one-time copy: good for a starting point, but it
+  drifts. I use a template for the skeleton (M2 #18) and a reusable workflow for anything that must stay central.
+- **Pin the reusable workflow, or float on `@main`?** Pin a SHA. Floating gives instant rollout, but one bad commit
+  breaks every repo at once, and anyone who can push to `main` runs code in everyone's CI. Pinning plus Dependabot
+  gives you rollout by PR, tested by the new version itself.
+- **Then how do you make sure fixes actually land everywhere?** Measure adoption (which version each repo is on) as a
+  coverage metric (M12) and chase the laggards. At org scale, an org ruleset can *require* the workflow on every repo.
+- **What do callers get to configure?** As little as possible: image name, build context, a smoke script. Thresholds
+  aren't inputs. Every knob you expose is a way to turn the gate off.
+- **Permissions in a reusable workflow?** The caller's job grants the ceiling; the called jobs can only narrow it. No
+  `secrets: inherit`: the pipeline needs only the job token.
+- **Script injection?** Never put `${{ inputs.x }}` or `${{ github.event.* }}` directly into `run:`. Pass them through
+  `env:` and quote them, so they're data rather than shell code.
+- **What breaks when you move jobs into a reusable workflow?** The check names (`caller / job`), and with them every
+  required-check rule. Update the rules in the same rollout, and rebase open PRs.
+
 ### Dependencies / vulnerability triage
 - **A medium CVE in a dev dependency vs. a low in a runtime one: which first?** Depends on reachability and exposure. A dev-only dependency that never ships is lower risk. Prioritize by: is it in prod, is the vulnerable code path reachable, is it internet-facing, is there a known exploit (CISA KEV, EPSS).
 - **Why group Dependabot PRs?** One PR per package floods teams and trains them to ignore PRs. Group minor/patch; keep majors separate because they break things.
@@ -171,3 +224,7 @@ Sources: [Aqua Security](https://www.aquasec.com/blog/trivy-supply-chain-attack-
   the API: `current_user_can_bypass: never` for an admin user, with zero bypass actors.
 - `apt-get upgrade` in the Dockerfile trades reproducibility for patch speed. Be ready to defend it, or to describe the
   alternative (rebuild nightly from a fresh upstream digest, or a distroless/minimal base with fewer packages to patch).
+- The golden path has one consumer so far (payroll-api). The Go service (#19) is its first real second caller; until
+  then "reusable" is shown by design, not by adoption. Version tags + SHA pinning only matter across repos, and this is one repo.
+- I named an env var `DOCKER_CONTEXT` and broke the first CI run (`no builder "." found`): the docker CLI reads that
+  variable itself. Small, but a true story about why you run the pipeline before trusting it.

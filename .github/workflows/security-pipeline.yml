@@ -1,0 +1,185 @@
+# Golden-path security pipeline (reusable). SAST, SCA, secrets, container scanning → SARIF in the Security tab.
+# Gate policy (ADR 0005): report everything, block only on HIGH/CRITICAL that have a fix available.
+# Packaging and versioning (ADR 0006): services call this file instead of copying it, so a fix here reaches every
+# service that pins the new version. Language-specific work (unit tests) stays in the caller.
+#
+# Caller example:
+#   jobs:
+#     security:
+#       permissions: { contents: read, security-events: write }
+#       uses: scastellani/security-platform/.github/workflows/security-pipeline.yml@<sha> # pipeline-v1.0.0
+#       with:
+#         image-name: my-service
+name: security-pipeline
+
+on:
+  workflow_call:
+    inputs:
+      image-name:
+        description: Local tag for the built image (never pushed).
+        type: string
+        default: app
+      docker-context:
+        description: Directory passed to docker build. Its Dockerfile is used.
+        type: string
+        default: "."
+      build-image:
+        description: Set false for repos that ship no container (the image job is then skipped).
+        type: boolean
+        default: true
+      smoke-test:
+        description: Optional path (in the caller repo) to a script that tests the built image. Gets IMAGE in its env.
+        type: string
+        default: ""
+      semgrep-config:
+        description: Semgrep ruleset.
+        type: string
+        default: p/default
+
+# Caller grants the ceiling; each job here asks for only what it needs (a called workflow can't exceed the caller).
+permissions: {}
+
+env:
+  # Tools pinned by version AND checksum, which is stored here, not fetched from the same release.
+  # Cooldown: adopt releases after ~2 weeks (malicious releases are usually caught within days).
+  # Owned centrally: bumping a scanner here bumps it for every service on the next version.
+  TRIVY_VERSION: "0.76.2"
+  TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  SEMGREP_VERSION: "1.186.0"
+
+jobs:
+  sast:
+    name: sast (semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write   # upload SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # don't leave the token in .git/config for later steps
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"   # semgrep's runtime, not the service's language
+      - name: Install semgrep
+        run: pip install "semgrep==${SEMGREP_VERSION}"
+      - name: Scan (report everything)
+        env:
+          SEMGREP_CONFIG: ${{ inputs.semgrep-config }}   # inputs go through env, never straight into the script
+        run: |
+          semgrep scan --config "$SEMGREP_CONFIG" --metrics=off \
+            --sarif-output=semgrep.sarif --json-output=semgrep.json --quiet
+      - name: Upload SARIF
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+      - name: Gate (block on ERROR severity only)
+        run: |
+          n=$(jq '[.results[] | select(.extra.severity == "ERROR")] | length' semgrep.json)
+          jq -r '.results[] | select(.extra.severity == "ERROR") | "::error file=\(.path),line=\(.start.line)::\(.check_id): \(.extra.message)"' semgrep.json
+          echo "blocking findings: $n"
+          test "$n" -eq 0
+
+  sca:
+    name: sca (trivy fs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install trivy (version + checksum pinned)
+        run: |
+          f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfLo "$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$f"
+          echo "${TRIVY_SHA256}  $f" | sha256sum -c -
+          tar -xzf "$f" trivy && sudo mv trivy /usr/local/bin/
+      - name: Scan dependencies (report everything)
+        run: trivy fs . --scanners vuln --format sarif --output trivy-fs.sarif
+      - name: Upload SARIF
+        if: always() && hashFiles('trivy-fs.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-fs
+      - name: Gate (HIGH/CRITICAL with a fix available)
+        run: |
+          ignore=(); [ -f .trivyignore.yaml ] && ignore=(--ignorefile .trivyignore.yaml)
+          trivy fs . --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+            "${ignore[@]}" --exit-code 1 --format table
+
+  secrets:
+    name: secrets (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0               # full history: a secret deleted in a later commit is still leaked
+          persist-credentials: false
+      - name: Install gitleaks (version + checksum pinned)
+        run: |
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLo "$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "${GITLEAKS_SHA256}  $f" | sha256sum -c -
+          tar -xzf "$f" gitleaks && sudo mv gitleaks /usr/local/bin/
+      - name: Scan git history (any secret blocks)
+        run: gitleaks git --redact --report-format sarif --report-path gitleaks.sarif --exit-code 1
+      - name: Upload SARIF
+        if: always() && hashFiles('gitleaks.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks
+
+  image:
+    name: container (trivy image)
+    if: inputs.build-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      IMAGE: ${{ inputs.image-name }}:${{ github.sha }}
+      BUILD_CONTEXT: ${{ inputs.docker-context }}   # not DOCKER_CONTEXT: the docker CLI reads that as its daemon context
+      SMOKE_TEST: ${{ inputs.smoke-test }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -t "$IMAGE" "$BUILD_CONTEXT"
+      - name: Smoke test (caller-provided)
+        if: inputs.smoke-test != ''
+        run: bash "$SMOKE_TEST"
+      - name: Install trivy (version + checksum pinned)
+        run: |
+          f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfLo "$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$f"
+          echo "${TRIVY_SHA256}  $f" | sha256sum -c -
+          tar -xzf "$f" trivy && sudo mv trivy /usr/local/bin/
+      - name: Scan image (report everything)
+        run: trivy image "$IMAGE" --format sarif --output trivy-image.sarif
+      - name: Upload SARIF
+        if: always() && hashFiles('trivy-image.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+      - name: Gate (HIGH/CRITICAL with a fix available)
+        run: |
+          ignore=(); [ -f .trivyignore.yaml ] && ignore=(--ignorefile .trivyignore.yaml)
+          trivy image "$IMAGE" --severity HIGH,CRITICAL --ignore-unfixed \
+            "${ignore[@]}" --exit-code 1 --format table

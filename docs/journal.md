@@ -71,3 +71,28 @@ default, Trivy v0.76.2 not v0.77.0 (5 days old, so a cooldown). Gate policy in A
 - Gap found → **#67**: smoke test in CI (start the real image with APP_ENV=prod; assert 200/401/200, uid 10001,
   and that prod without a secret refuses to start). Merged in PR #68, green.
 - **M1 complete.**
+
+## 2026-12-07: Dependabot #68 (prometheus-client 0.23.1 → 0.26.0)
+- Opened at 02:44, before the smoke test merged (02:46), so its green run never started the real server.
+  `@dependabot rebase` → reran with the smoke step: healthz 200, 401/200, uid 10001, fail-closed. `/metrics` has a
+  unit test (`test_metrics_exposed`). Merged.
+- Lesson: a new check doesn't protect PRs that were already green before it existed. Rebase them.
+
+## 2026-12-07: M2 #17 reusable workflow (PR #71, break-it #72)
+**Built:** `security-pipeline.yml` (`workflow_call`) owns the scanners, pinned versions and gates. `security.yml` is now
+the service's part: triggers, pytest, and one `uses:` line. Smoke test moved to `scripts/smoke-test.sh` (input).
+Decision record: ADR 0006 (ownership split, SHA-pinned versions, caller contract).
+- Linted before pushing: actionlint 1.7.7 and shellcheck 0.10.0 (via Docker) both clean. Smoke script run locally: passed.
+- **Found running it locally:** `set -x` printed `Authorization: Bearer <token>`. CI logs showed `***`, which hid it.
+  Fixed: tracing off for that request, header passed with `curl -H @-` (stdin, not argv). Recount: 0 occurrences.
+- **Found running it locally:** gunicorn 27 logs `[ERROR] Control server error: [Errno 13] Permission denied: '/home/app'`.
+  gunicorn 25.1 added a control socket (on by default) under `$HOME/.gunicorn`. Our user has no home, so it failed
+  silently and the smoke test still passed. Fixed in its own follow-up PR.
+- **First CI run failed:** `ERROR: no builder "." found`. I'd named the env var `DOCKER_CONTEXT`, which the docker CLI
+  reads as its *daemon* context. Renamed it to `BUILD_CONTEXT` → green.
+- **Merge gate broke, as expected:** all checks green, PR `BLOCKED`, `the base branch policy prohibits the merge`.
+  Checks are now `security / sast (semgrep)` etc.; the ruleset still required `sast (semgrep)`, which never reports
+  again. Updated `.github/rulesets/main.json`, ran `apply-repo-settings.sh` → `ruleset updated: protect-main`, and
+  read the live required contexts back from the API.
+- **Break-it (#72):** planted `pyyaml==5.3.1` → `security / sca (trivy fs)` **and** `security / container (trivy image)`
+  failed (`CVE-2020-14343 CRITICAL, fixed 5.4`), PR `BLOCKED`. The gate survived the refactor. Closed unmerged.
