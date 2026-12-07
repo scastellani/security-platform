@@ -58,3 +58,16 @@ default, Trivy v0.76.2 not v0.77.0 (5 days old, so a cooldown). Gate policy in A
 - Merge: `the base branch policy prohibits the merge`. API: admin `current_user_can_bypass: never`.
 - Closed unmerged. Note: the fake key commits still exist on GitHub by SHA after branch deletion; with a real key → rotate.
 - Then asked Dependabot to rebase #2, #3, #4, #58 so the new pipeline tests them.
+
+## 2026-12-07: First Dependabot triage with CI + smoke test (#58, #4, #3, #2, #67)
+- Rebased Dependabot PRs so the new pipeline tested them. Decisions:
+  - **#58 flask 3.1.3** (security fix, patch) → merged.
+  - **#4 pytest 9** (major, but dev-only, fixes CVE-2025-71176) → merged.
+  - **#3 gunicorn 23 → 27** (major, **production server**) → all 8 checks green, but nothing in CI starts gunicorn.
+    Smoke-tested by hand (healthz 200, no token 401, token 200, `Starting gunicorn 27.0.1`) → merged after a rebase
+    (it conflicted with #58 on requirements.txt).
+  - **#2 group** → Dependabot closed it itself once #58 landed.
+- Result: Dependabot alerts 1–3 all **fixed**.
+- Gap found → **#67**: smoke test in CI (start the real image with APP_ENV=prod; assert 200/401/200, uid 10001,
+  and that prod without a secret refuses to start). Merged in PR #68, green.
+- **M1 complete.**
