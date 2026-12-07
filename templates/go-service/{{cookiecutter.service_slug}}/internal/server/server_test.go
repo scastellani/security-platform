@@ -65,6 +65,7 @@ func TestProtectedRouteRequiresAuth(t *testing.T) {
 		"wrong token":      {"Authorization": "Bearer nope"},
 		"same length":      {"Authorization": "Bearer test-tokeX"},
 		"token, no scheme": {"Authorization": token},
+		"non-ASCII":        {"Authorization": "Bearer tést"},
 	}
 	for name, h := range cases {
 		if w := do(s, "/v1/whoami", h); w.Code != 401 {
