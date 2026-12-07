@@ -11,6 +11,7 @@ secrets management, supply chain (SBOM, signing, provenance), vulnerability rout
 python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # Windows; use .venv/bin on Linux/macOS
 .venv/Scripts/python -m pytest -q
 docker build -t payroll-api:dev .
-docker run --rm -p 8080:8080 -e API_TOKEN=local-test payroll-api:dev
-curl -H "Authorization: Bearer local-test" localhost:8080/employees/e1
+export API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+docker run --rm -p 8080:8080 -e API_TOKEN payroll-api:dev
+curl -H "Authorization: Bearer $API_TOKEN" localhost:8080/employees/e1
 ```
