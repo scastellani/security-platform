@@ -9,11 +9,12 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 
 ## The 30-second pitch
 > "I'm a DevOps engineer with a security throughline: identity, MFA and Conditional Access rollouts, incident response.
-> To go deeper into DevSecOps I built and operate a small security platform for a sample payroll service. Branch
-> protection is code with no bypass, every change goes through a PR, dependencies are pinned and patched
-> automatically, and I triage findings by real exposure, not just CVSS. I'm layering on a CI security pipeline,
-> supply-chain signing, IaC and Kubernetes policy, and vulnerability routing to owners, and keeping every
-> decision as an ADR."
+> To go deeper into DevSecOps I built and operate a small security platform for a sample payroll service.
+> Every PR runs SAST, dependency, secrets and container scanning in about 40 seconds, findings land in the Security
+> tab as SARIF, and the gate blocks only on high or critical issues that have a fix, so engineers don't route around it.
+> Branch protection is code with no bypass, not even for me as admin. I proved each layer by planting a secret,
+> a vulnerable dependency, an old base image and a command injection, and watched each one get caught.
+> Next I'm layering on supply-chain signing, IaC and Kubernetes policy, and routing findings to owning teams."
 
 *(Update this as milestones land.)*
 
@@ -51,6 +52,38 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **Result:** with one trusted hop, `X-Forwarded-For: 6.6.6.6, 203.0.113.7` logs `203.0.113.7`, not the forged `6.6.6.6`.
 - **Takeaway line:** "Detection & Response is only as good as the telemetry. If the attacker controls a field, it's not evidence."
 
+### 5. Secrets: defense in depth, proven layer by layer (M1, PR #65)
+- **Situation:** any single secret control can be bypassed or can miss a pattern.
+- **Action:** three layers. Pre-commit gitleaks on the laptop, GitHub push protection at the server, gitleaks over
+  the full git history in CI as a required check. Then I attacked each one.
+- **Result:** a realistic fake AWS key → push protection rejected it (`GH013`). A generic vendor key → pre-commit
+  blocked it. I skipped the hook with `--no-verify`, and push protection **let it through** because it has no pattern
+  for a generic key. CI gitleaks caught it and the required check blocked the merge.
+- **Takeaway line:** "Every layer missed or could be skipped somewhere, and that's the argument for layers. The one
+  developers can't skip is CI, so that's the one that's required."
+
+### 6. The pipeline's first run found real problems (M1, PR #63)
+- **Situation:** I'd pinned the base image by digest that morning, so it felt "current."
+- **Result:** first container scan: 7 HIGH CVEs in OpenSSL and zstd with Debian fixes available. Pinning gives
+  reproducibility, not freshness.
+- **Action:** apply OS security updates in the runtime stage; the tradeoff (less reproducible builds vs. hours instead
+  of weeks of patch latency) is in the Dockerfile and ADR 0005.
+- **Takeaway line:** "A digest pin tells you exactly what you shipped. It doesn't tell you it's safe. That's what the weekly rescan is for."
+
+### 7. Tuning a false positive the right way (M1, PR #63)
+- **Situation:** gitleaks flagged `Bearer local-test` in a README curl example, a placeholder, not a secret.
+- **Action:** ignored that **one finding** by its fingerprint (commit:file:rule:line) in `.gitleaksignore` with a
+  written reason, and changed the README to use `$API_TOKEN` so the pattern doesn't come back.
+- **Not done:** disabling the `curl-auth-header` rule, or allowlisting all of README.md. Either would hide real leaks.
+- **Takeaway line:** "Suppress the finding, never the rule, and leave a paper trail."
+
+### 8. Gates that block on what matters (M1, ADR 0005)
+- Block: Semgrep ERROR; Trivy HIGH/CRITICAL **with a fix**; any secret. Report everything else as SARIF.
+- On the break-it branch the old base image had **96** HIGH/CRITICAL OS findings; the dependency scan had exactly one,
+  with a one-line fix (`PyYAML 5.4`). The gate's message tells the developer the fixed version.
+- **Takeaway line:** "If the gate blocks on things developers can't fix, they'll get it disabled. Unfixed CVEs are
+  tracked centrally and rescanned weekly. They're visible, just not blocking."
+
 ---
 
 ## Questions to expect
@@ -69,6 +102,27 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **How would you roll this out to 200 repos?** Org-level ruleset in **evaluate** mode → read rule insights → fix the outliers → **active**. Same audit-then-enforce pattern as Kyverno.
 - **How do you detect drift?** A scheduled job diffs live settings against the files in git and alerts or reapplies.
 - **Solo vs. team approvals?** Solo: 0 approvals (you can't approve your own PR); the guardrail is PR + checks. Team: 1 approval + CODEOWNERS review on security-sensitive paths.
+
+### CI security pipeline
+- **Why report everything but block on little?** Blocking is for things the developer can and should fix now. Everything
+  else goes to the Security tab for central triage. Noise in the gate destroys trust in the gate.
+- **Why `--ignore-unfixed`? Isn't that hiding CRITICALs?** They still appear in SARIF and the Security tab; they just
+  don't block a PR the developer can't fix. The weekly scheduled scan catches the day a fix ships.
+- **Why upload SARIF with `if: always()`?** The gate step fails the job; without `always()` the findings that explain
+  the failure never reach the Security tab.
+- **Why `permissions: {}` at the top?** The default token can be write-all. Each job declares only what it needs
+  (`contents: read`, `security-events: write`), so a compromised step steals a token that can't push code.
+- **Why pin actions by SHA instead of tag?** Tags are mutable, as the March 2026 trivy-action compromise showed.
+  A SHA is immutable. Dependabot updates SHAs and keeps the version in a comment.
+- **You download tool binaries. How do you trust them?** Version pinned + SHA-256 stored in the workflow (not fetched
+  from the same release, since a compromised release ships a matching checksum), verified with `sha256sum -c`.
+  Plus a ~2-week cooldown before adopting new releases.
+- **Why bind required checks to `integration_id`?** Without it, anything with `statuses: write` could post a passing
+  status named "sast (semgrep)". Binding to the GitHub Actions app means only a real Actions run satisfies it.
+- **Why scan full git history for secrets?** A secret deleted in a later commit is still in history and still leaked.
+  The fix is rotation, not deletion.
+- **Why also run on a schedule?** New CVEs are published against code that hasn't changed. Without a rescan, a quiet repo looks clean forever.
+- **How fast is it, and why does that matter?** ~40s, parallel jobs. A slow gate becomes the reason people skip it.
 
 ### Dependencies / vulnerability triage
 - **A medium CVE in a dev dependency vs. a low in a runtime one: which first?** Depends on reachability and exposure. A dev-only dependency that never ships is lower risk. Prioritize by: is it in prod, is the vulnerable code path reachable, is it internet-facing, is there a known exploit (CISA KEV, EPSS).
@@ -99,3 +153,7 @@ Sources: [Aqua Security](https://www.aquasec.com/blog/trivy-supply-chain-attack-
 - This is a lab platform, not production at scale. Say "in my lab."
 - App security experience is the thin spot. Don't claim years of scanner tuning; claim what you built, measured and fixed here.
 - The "delete main" rejection came from GitHub's default-branch guard, not my ruleset rule. Know the difference.
+- I didn't actually run an admin-override merge (the automated agent I worked with refused, correctly). The proof is
+  the API: `current_user_can_bypass: never` for an admin user, with zero bypass actors.
+- `apt-get upgrade` in the Dockerfile trades reproducibility for patch speed. Be ready to defend it, or to describe the
+  alternative (rebuild nightly from a fresh upstream digest, or a distroless/minimal base with fewer packages to patch).
