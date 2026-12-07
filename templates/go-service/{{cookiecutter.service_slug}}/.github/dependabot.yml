@@ -1,0 +1,25 @@
+# Dependency management is supply-chain security: stale deps are the #1 source of SCA findings.
+# cooldown: version updates wait 7 days after a release is published (malicious releases are usually pulled within
+# days). Security updates are not delayed by it.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    # Digest + patch bumps of golang and distroless are automatic. A Go minor upgrade (1.27 → 1.28) is a
+    # deliberate decision with its own testing, not a weekly bot PR.
+    ignore:
+      - dependency-name: golang
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: github-actions   # keeps SHA-pinned actions current
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }

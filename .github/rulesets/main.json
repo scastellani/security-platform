@@ -60,6 +60,10 @@
           {
             "context": "template (python-service)",
             "integration_id": 15368
+          },
+          {
+            "context": "template (go-service)",
+            "integration_id": 15368
           }
         ]
       }

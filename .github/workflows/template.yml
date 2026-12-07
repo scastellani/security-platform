@@ -85,3 +85,71 @@ jobs:
         run: |
           docker build -t template-check:ci .
           IMAGE=template-check:ci bash scripts/smoke-test.sh
+
+  go-service:
+    name: template (go-service)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"   # for cookiecutter and semgrep, not the service
+      - name: Install tools
+        run: pip install "cookiecutter==${COOKIECUTTER_VERSION}" "semgrep==${SEMGREP_VERSION}"
+
+      - name: Hook rejects bad input (no render, no leftovers)
+        run: |
+          out="$RUNNER_TEMP/bad"; mkdir -p "$out"
+          for arg in 'service_slug=../escaped' 'pipeline_sha=pipeline-v1.0.0' 'github_org=evil.com/x' "owner=@x\", __import__('os').system('touch /tmp/pwned'), \""; do
+            if cookiecutter --no-input -o "$out" templates/go-service "$arg" 2>/dev/null; then
+              echo "::error::template accepted bad input: $arg"; exit 1
+            fi
+            echo "rejected: $arg"
+          done
+          test ! -e /tmp/pwned
+          test ! -e "$RUNNER_TEMP/escaped"
+          test -z "$(ls -A "$out")"
+
+      - name: Render with defaults
+        run: |
+          cookiecutter --no-input -o "$RUNNER_TEMP/out" templates/go-service service_name="Template Check"
+          cd "$RUNNER_TEMP/out/template-check"
+          git init -q
+          if grep -rnE '\{\{ *cookiecutter|\{%' . ; then echo "::error::unrendered Jinja"; exit 1; fi
+
+      - name: Required checks match the generated workflows
+        run: python scripts/check-required-checks.py "$RUNNER_TEMP/out/template-check" .github/workflows/security-pipeline.yml
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ runner.temp }}/out/template-check/go.mod
+          cache: false   # nothing to cache: the generated service has no dependencies
+
+      - name: Generated service checks (gofmt, vet, race tests, govulncheck)
+        working-directory: ${{ runner.temp }}/out/template-check
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; echo "::error::gofmt"; exit 1; }
+          go vet ./...
+          go test -race ./...
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+      - name: Lint generated workflow and scripts
+        working-directory: ${{ runner.temp }}/out/template-check
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
+          docker run --rm -v "$PWD:/mnt" "$SHELLCHECK_IMAGE" scripts/smoke-test.sh scripts/apply-repo-settings.sh
+
+      - name: SAST on the rendered code
+        working-directory: ${{ runner.temp }}/out/template-check
+        run: semgrep scan --config p/default --metrics=off --severity ERROR --error --quiet .
+
+      - name: Build and smoke-test the generated image
+        working-directory: ${{ runner.temp }}/out/template-check
+        run: |
+          docker build -t template-check:ci .
+          IMAGE=template-check:ci bash scripts/smoke-test.sh

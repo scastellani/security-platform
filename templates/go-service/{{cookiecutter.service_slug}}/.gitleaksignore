@@ -1,0 +1,2 @@
+# Ignored gitleaks findings, by exact fingerprint (commit:file:rule:line). Never by disabling a rule.
+# Each entry: why it is not a secret, who decided, and the PR.

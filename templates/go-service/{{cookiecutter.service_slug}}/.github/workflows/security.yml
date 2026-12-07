@@ -1,0 +1,65 @@
+# {{ cookiecutter.service_slug }} CI: this service's tests + the golden-path security pipeline.
+# Scanners, versions and gate policy are owned by the platform team in {{ cookiecutter.platform_repo }}.
+# You own: triggers, your tests, and scripts/smoke-test.sh. Don't copy the pipeline in here; bump the pin instead.
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"   # weekly: new CVEs get published against code that hasn't changed
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-{% raw %}${{ github.ref }}{% endraw %}
+  cancel-in-progress: true
+
+env:
+  GOVULNCHECK_VERSION: v1.10.0   # Go modules are verified against sum.golang.org, so a version pin is also a content pin
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  govulncheck:
+    # Language-specific SCA, owned by the service: reports only vulnerabilities whose code is actually reachable
+    # from ours (call graph), including the Go standard library. Trivy (in the pipeline) reports everything in go.mod.
+    name: sca (govulncheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+  security:   # keep this job id: required checks are named "security / <job>"
+    # Pinned by commit SHA (tags can move). Dependabot opens a PR when the platform ships a new version.
+    uses: {{ cookiecutter.platform_repo }}/.github/workflows/security-pipeline.yml@{{ cookiecutter.pipeline_sha }} # {{ cookiecutter.pipeline_version }}
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      image-name: {{ cookiecutter.service_slug }}
+      smoke-test: scripts/smoke-test.sh

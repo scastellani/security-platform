@@ -1,0 +1,6 @@
+.git
+*.md
+.env*
+docs
+scripts
+.github
