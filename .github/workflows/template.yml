@@ -1,0 +1,87 @@
+# Golden-path template test: render templates/python-service and prove the generated service works and passes the
+# gate. A template that renders a broken or insecure service is worse than no template (ADR 0007).
+# Runs on every PR (no path filter) so it can be a required check: a skipped path-filtered check never reports.
+name: template
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: template-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COOKIECUTTER_VERSION: "2.7.1"
+  SEMGREP_VERSION: "1.186.0"   # keep in step with security-pipeline.yml
+  ACTIONLINT_IMAGE: rhysd/actionlint@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9   # 1.7.7
+  SHELLCHECK_IMAGE: koalaman/shellcheck@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb # v0.10.0
+
+jobs:
+  python-service:
+    name: template (python-service)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: pip install "cookiecutter==${COOKIECUTTER_VERSION}" "semgrep==${SEMGREP_VERSION}"
+
+      - name: Hook rejects bad input (no render, no leftovers)
+        run: |
+          out="$RUNNER_TEMP/bad"; mkdir -p "$out"
+          for arg in 'service_slug=../escaped' 'pipeline_sha=pipeline-v1.0.0' "owner=@x\", __import__('os').system('touch /tmp/pwned'), \""; do
+            if cookiecutter --no-input -o "$out" templates/python-service "$arg" 2>/dev/null; then
+              echo "::error::template accepted bad input: $arg"; exit 1
+            fi
+            echo "rejected: $arg"
+          done
+          test ! -e /tmp/pwned
+          test ! -e "$RUNNER_TEMP/escaped"
+          test -z "$(ls -A "$out")"
+
+      - name: Render with defaults
+        run: |
+          cookiecutter --no-input -o "$RUNNER_TEMP/out" templates/python-service service_name="Template Check"
+          cd "$RUNNER_TEMP/out/template-check"
+          git init -q   # actionlint needs a repo root, like a real generated service
+          if grep -rnE '\{\{ *cookiecutter|\{%' . ; then echo "::error::unrendered Jinja"; exit 1; fi
+
+      - name: Required checks match the workflows (this repo and the generated service)
+        # A required check nobody reports blocks every merge; a job not required isn't enforced (PR #71 → #75).
+        run: |
+          python scripts/check-required-checks.py . .github/workflows/security-pipeline.yml
+          python scripts/check-required-checks.py "$RUNNER_TEMP/out/template-check" .github/workflows/security-pipeline.yml
+
+      - name: Generated service tests
+        working-directory: ${{ runner.temp }}/out/template-check
+        run: |
+          pip install -r requirements-dev.txt
+          pytest -q
+
+      - name: Lint generated workflow and scripts
+        working-directory: ${{ runner.temp }}/out/template-check
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
+          docker run --rm -v "$PWD:/mnt" "$SHELLCHECK_IMAGE" scripts/smoke-test.sh scripts/apply-repo-settings.sh
+
+      - name: SAST on the rendered code (raw Jinja doesn't fully parse)
+        working-directory: ${{ runner.temp }}/out/template-check
+        run: semgrep scan --config p/default --metrics=off --severity ERROR --error --quiet .
+
+      - name: Build and smoke-test the generated image
+        working-directory: ${{ runner.temp }}/out/template-check
+        run: |
+          docker build -t template-check:ci .
+          IMAGE=template-check:ci bash scripts/smoke-test.sh

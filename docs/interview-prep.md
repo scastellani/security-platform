@@ -132,6 +132,52 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **Takeaway line:** "A major upgrade quietly added a management interface. Our hardening blocked it by accident.
   I'd rather block it on purpose, and have a test that notices the next time."
 
+### 14. A new service is secure on day one, and the template is tested like code (M2, PR #75, ADR 0007)
+- **Situation:** new services were going to be "copy payroll-api, delete the business code". That's how services
+  inherit half the controls and none of the reasoning.
+- **Action:** a cookiecutter template that renders the app security defaults, hardened image, pinned pipeline call,
+  Dependabot, CODEOWNERS, ruleset and inherited ADRs. Then a required CI check that renders it on every PR and
+  runs the *generated* service's tests, linters, Semgrep, image build and smoke test.
+- **Split:** the template holds what a service owns and may change; the reusable workflow holds what must stay
+  central. Copies drift; calls don't.
+- **Takeaway line:** "A template that renders a broken or insecure service is worse than no template, so the
+  template has its own CI, and that CI is a merge gate."
+
+### 15. My input validator was itself injectable (M2, PR #75)
+- **What happened:** the cookiecutter hook validating the service name pasted the inputs into Python string
+  literals. An input with a `"` could break out and run code inside the validator.
+- **Fix:** render the values with `jsonify` (a properly escaped literal), then allow-list each input by regex.
+  Break-it: a quote-breakout payload was rejected and wrote nothing; `../escaped` rejected and cleaned up;
+  a tag passed where a SHA is required was rejected.
+- **Nuance:** cookiecutter creates the output directory *before* the hook runs. It cleans up on failure, but if a
+  portal ever runs templates for users, validate before calling cookiecutter.
+- **Takeaway line:** "Every place user input is rendered into code is an injection sink, including the code that
+  checks the input. Same lesson as `${{ }}` in GitHub Actions `run:` steps."
+
+### 16. The Security tab had findings nobody read (M2, Semgrep alerts #247–249)
+- **What happened:** Semgrep flagged `dependabot-missing-cooldown`. Those alerts had been open since M1. WARNING
+  severity, so non-blocking by design, sitting next to ~20 other open alerts.
+- **Why it mattered:** I cooled down scanner binaries for 2 weeks but let Dependabot propose same-day releases.
+  That's an inconsistent supply-chain policy, and the template was about to copy it into every new service.
+- **Action:** `cooldown: { default-days: 7 }` on every Dependabot entry. Security updates aren't delayed by it.
+- **Takeaway line:** "Report-don't-block only works if someone reads the report. That's why findings need routing
+  to owners with SLAs (M8), not just a Security tab."
+
+### 17. Settings as code drifted anyway, and I was the cause (M2, PR #71 → #75)
+- **Situation:** the ruleset lives in git and is applied by a script, specifically so live settings can't drift from code.
+- **What happened:** in #71 I changed the required check names and applied them live, then made a break-it branch and
+  committed with `git commit -am`. The ruleset change went into the throwaway commit. Live was right, git was wrong.
+  An hour later, #75 re-applied the file from git, and every PR was blocked. The template had also copied the stale
+  file, so every new service would have been born unmergeable.
+- **How I found the cause:** `git log -- .github/rulesets/main.json` (no commit since #64), then `git reflog` showed
+  the sequence.
+- **Action:** fixed both files, then made the class of bug impossible to merge: a script derives the check names the
+  workflows actually produce and fails if the ruleset requires one nobody reports or misses one. Tested against the
+  stale file: it fails with the exact errors. Opened #77 for live-vs-file drift detection.
+- **Takeaway line:** "Settings as code only works if the apply step runs from what's merged. Mine ran from my
+  working copy. Now there's a test for the file, and the next step is a drift check on the live state."
+- **Why tell this one:** it shows root-cause analysis, owning a mistake, and fixing the class of bug, not just the instance.
+
 ---
 
 ## Questions to expect
@@ -191,6 +237,23 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **What breaks when you move jobs into a reusable workflow?** The check names (`caller / job`), and with them every
   required-check rule. Update the rules in the same rollout, and rebase open PRs.
 
+- **Template vs. reusable workflow: what goes where?** Template: what each service owns and will change (app code,
+  Dockerfile, tests, smoke script). Reusable workflow: what must stay identical everywhere (scanners, gates). A
+  template copy drifts the day it's generated, so nothing central belongs in it.
+- **How do you know the template works?** CI renders it on every PR and runs the generated service's own tests,
+  linters, SAST, image build and smoke test. It's a required check.
+- **How do template fixes reach existing services?** They don't automatically. The pipeline part reaches them by a
+  SHA bump (Dependabot). For the copied parts, run a rollout: open PRs to each service (M2 #20), or use a tool like
+  cruft that tracks the template version and diffs updates.
+- **How do you keep required checks in sync with workflows?** Derive them, don't hand-maintain them: a script reads the
+  workflows (including `<job> / <called job>` names from reusable workflows) and fails CI if the ruleset requires a
+  check nobody reports (blocks every merge) or omits one (not enforced).
+- **Dependabot cooldown?** Version updates wait N days after a release, because malicious or broken releases are
+  usually pulled within days. Security updates aren't delayed. Same idea as a cooldown before adopting new scanner versions.
+- **Can Dependabot keep a cookiecutter template current?** Not directly: `{{cookiecutter.x}}` in the directory reads as
+  a glob, and the whole config is rejected, which stops *all* version updates. I keep the template's pins equal to a
+  reference service that Dependabot does watch, and sync from there.
+
 ### Dependencies / vulnerability triage
 - **A medium CVE in a dev dependency vs. a low in a runtime one: which first?** Depends on reachability and exposure. A dev-only dependency that never ships is lower risk. Prioritize by: is it in prod, is the vulnerable code path reachable, is it internet-facing, is there a known exploit (CISA KEV, EPSS).
 - **Why group Dependabot PRs?** One PR per package floods teams and trains them to ignore PRs. Group minor/patch; keep majors separate because they break things.
@@ -228,3 +291,6 @@ Sources: [Aqua Security](https://www.aquasec.com/blog/trivy-supply-chain-attack-
   then "reusable" is shown by design, not by adoption. Version tags + SHA pinning only matter across repos, and this is one repo.
 - I named an env var `DOCKER_CONTEXT` and broke the first CI run (`no builder "." found`): the docker CLI reads that
   variable itself. Small, but a true story about why you run the pipeline before trusting it.
+- The template has rendered services only in CI and on my machine. #19 is the first service generated for real.
+  Dependabot can't watch the template directory (`{{ }}` reads as a glob), so the template's pins are synced from
+  payroll-api; that sync isn't automated yet (#76).

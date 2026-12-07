@@ -103,3 +103,43 @@ Decision record: ADR 0006 (ownership split, SHA-pinned versions, caller contract
 - Fix: `--no-control-socket` in the Dockerfile CMD (gunicorn ≥25.1 management socket: reload, resize, shut down).
   Rebuilt → `Starting gunicorn 27.0.1`, no errors, smoke test passed.
 - Lesson: a major-version bump can add an interface, not just fix bugs. Read the changelog for "new, on by default".
+
+## 2026-12-07: M2 #18 service template (PR #75)
+**Built:** `templates/python-service/` (cookiecutter 2.7.1, published 2026-03-04, past the cooldown). It renders a service
+with the app security defaults, hardened Dockerfile, caller workflow pinned to the pipeline SHA (`8a8036c…`, pipeline-v1.0.0),
+Dependabot, CODEOWNERS, ruleset, pre-commit, smoke test and inherited ADRs 0001–0004. Decision record: ADR 0007.
+- **Rendered locally** (`cookiecutter --no-input … service_name="Inventory API"`): no leftover Jinja, `8 passed`,
+  actionlint + shellcheck clean, image built, smoke test passed (`Starting gunicorn 27.0.1`, no `[ERROR]`).
+- **Caught myself:** the first version of the validation hook pasted inputs into Python string literals, so a `"`
+  in an input could run code inside the validator. Switched to `| jsonify`. Break-it: `owner=@x", open(…pwned.txt…)…`
+  → `must be an @user or @org/team handle`, no `pwned.txt`.
+- **Break-it on inputs:** `../escaped` → rejected, and cookiecutter removed the directory it had created (validation runs
+  *after* the output dir exists; `generate.py:378` only deletes what it created). `pipeline_sha=pipeline-v1.0.0` →
+  `must be a full 40-character commit SHA`. A slug with `/` crashed before the hook and left an empty `api;touch` dir.
+- **Template CI** (`template (python-service)`, 47s): bad-input refusals, render, generated tests, lint, Semgrep on
+  the rendered code, build + smoke test. Added as a required check.
+- **Checked a claim before writing it down:** "Semgrep can't parse the template". Ran Semgrep 1.186.0 on `templates/`:
+  `main.py` / `config.py` parse fine, the templated workflow is a syntax error, `wsgi.py` partially parses. So scanning
+  the rendered output is needed, but my first wording overstated it.
+- **Semgrep finding I'd been ignoring:** `dependabot-missing-cooldown` on every Dependabot entry. Alerts #247–249 had
+  been open on main since M1 (WARNING, so non-blocking by design), next to ~20 other open alerts nobody triaged.
+  We cool down tool binaries for 2 weeks but let Dependabot propose same-day releases. Fixed: `cooldown: { default-days: 7 }`
+  on all entries, in the repo and the template. Unread alerts are the case for M8 routing.
+- **Dependabot rejected the template directory:** a new check, `.github/dependabot.yml`, failed with
+  `The property '#/updates/3/directory' must not include a glob pattern`. `{{ }}` reads as a glob, and an invalid config
+  stops *all* version updates. Removed those entries. Confirmed the template's pins are identical to payroll-api's
+  (requirements, base digest, action SHAs). Sync follow-up: #76.
+- **Regression I caused in #71, found at merge time:** `gh pr merge 75` → `BLOCKED`. The live ruleset required
+  `sast (semgrep)` again. Cause (from `git reflog` and `git log -- .github/rulesets/main.json`): in #71 I edited the
+  ruleset, applied it live, then created the break-it branch and committed with `git commit -am`, which swept the
+  uncommitted ruleset change into the throwaway commit `6b6c3f8`. The #71 commit message still said "ruleset check
+  names", and that was false. So live was right and git was wrong for about an hour, until this PR re-applied the stale file.
+- **Same bug, worse, in the template:** its `main.json` was copied from that stale file, so every generated service
+  would have required checks that never report: unmergeable on day one. Template CI couldn't see it.
+- **Fix:** restored the `security / …` names in both files and re-applied (read back from the API).
+  New `scripts/check-required-checks.py` derives the check names the workflows actually produce (including
+  `<job id> / <called job>` for the reusable pipeline) and fails on any mismatch in either direction. Tested on 3 cases:
+  this repo (pass), the stale file from main (fails: 4 "never reported", 5 "not enforced"), and the rendered template (pass).
+  Runs in template CI on both. Live-vs-file drift detection: #77.
+- Process change: stage explicit paths and review `git diff --cached` before committing. No more `-a` on
+  branches that carry unrelated changes.

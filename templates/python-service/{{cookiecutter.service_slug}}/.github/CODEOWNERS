@@ -1,0 +1,8 @@
+# Every path has an owner; the vuln router (M8) uses this file to send findings to the right team.
+# Later rules win, so specific paths go below the catch-all.
+*                               {{ cookiecutter.owner }}
+
+# Guardrails: changes here change the security controls themselves, so they need security review too.
+/.github/                       {{ cookiecutter.owner }}
+/Dockerfile                     {{ cookiecutter.owner }}
+/scripts/apply-repo-settings.sh {{ cookiecutter.owner }}
