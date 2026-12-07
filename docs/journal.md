@@ -19,3 +19,15 @@ This is the source for interview stories ("I reproduced X and fixed it").
   - delete main → `refusing to delete the current branch` (GitHub's default-branch guard, before our rule even applies)
 - Reran the apply script: `ruleset updated`, still exactly 1 ruleset → idempotent.
 - Lesson: no bypass actors means I'm locked out too. Even this journal entry went through a PR.
+
+## 2026-12-06: M0 complete (#7, #8, #9)
+- **#7 CODEOWNERS (PR #59):** explicit owners for security-sensitive paths; validated with
+  `gh api repos/scastellani/security-platform/codeowners/errors` → `{"errors":[]}`.
+- **#8 Digest pin (PR #60):** `python:3.12-slim@sha256:5b5fe805…5016` (Python 3.12.16, image builds).
+  Closed Dependabot #1 (3.12 → 3.15) with a reason; Dependabot now ignores Python minor/major bumps.
+- **#9 ProxyFix (PR #61):** wrote 3 failing tests first → implemented `TRUSTED_PROXY_HOPS` → 8/8 pass.
+  Forged `X-Forwarded-For: 6.6.6.6` no longer reaches the logs.
+- **Dependabot alerts after enabling security updates:**
+  flask CVE-2026-27205 (low, session `Vary: Cookie`, we don't use sessions), pytest CVE-2025-71176 (medium, dev-only).
+  Fix PRs #58 / #4 held until M1 CI can test them.
+- Researched the March 2026 trivy-action tag compromise; it drives M1's SHA-pinning (see interview-prep).
