@@ -1,0 +1,6 @@
+# Ignored gitleaks findings, by exact fingerprint (commit:file:rule:line). Never by disabling a rule.
+# Each entry: why it's not a secret, who decided, where.
+
+# README example used the placeholder dev token "local-test" (not a credential). README now uses $API_TOKEN.
+# Accepted by @scastellani in PR #63.
+ff31c97598cb8ac822622fb52a5415e11ab1cd2f:README.md:curl-auth-header:15
