@@ -125,3 +125,7 @@ Dependabot, CODEOWNERS, ruleset, pre-commit, smoke test and inherited ADRs 0001â
   been open on main since M1 (WARNING, so non-blocking by design), next to ~20 other open alerts nobody triaged.
   We cool down tool binaries for 2 weeks but let Dependabot propose same-day releases. Fixed: `cooldown: { default-days: 7 }`
   on all entries, in the repo and the template. Unread alerts are the case for M8 routing.
+- **Dependabot rejected the template directory:** a new check, `.github/dependabot.yml`, failed with
+  `The property '#/updates/3/directory' must not include a glob pattern`. `{{ }}` reads as a glob, and an invalid config
+  stops *all* version updates. Removed those entries. Confirmed the template's pins are identical to payroll-api's
+  (requirements, base digest, action SHAs). Sync follow-up: #76.

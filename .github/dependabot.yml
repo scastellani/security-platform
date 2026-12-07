@@ -24,23 +24,3 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
 
-  # The service template's own pins (deps, base image digest, action SHAs), so new services start current.
-  # Separate entries keep these PRs apart from payroll-api's. Unverified: Dependabot with "{{ }}" in a path (M2 #18).
-  - package-ecosystem: pip
-    directory: "/templates/python-service/{{cookiecutter.service_slug}}"
-    schedule: { interval: weekly }
-    cooldown: { default-days: 7 }
-    groups:
-      minor-and-patch:
-        update-types: [minor, patch]
-  - package-ecosystem: docker
-    directory: "/templates/python-service/{{cookiecutter.service_slug}}"
-    schedule: { interval: weekly }
-    cooldown: { default-days: 7 }
-    ignore:
-      - dependency-name: python
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-  - package-ecosystem: github-actions
-    directory: "/templates/python-service/{{cookiecutter.service_slug}}"
-    schedule: { interval: weekly }
-    cooldown: { default-days: 7 }

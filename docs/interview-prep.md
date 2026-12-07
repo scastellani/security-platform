@@ -232,6 +232,9 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
   cruft that tracks the template version and diffs updates.
 - **Dependabot cooldown?** Version updates wait N days after a release, because malicious or broken releases are
   usually pulled within days. Security updates aren't delayed. Same idea as a cooldown before adopting new scanner versions.
+- **Can Dependabot keep a cookiecutter template current?** Not directly: `{{cookiecutter.x}}` in the directory reads as
+  a glob, and the whole config is rejected, which stops *all* version updates. I keep the template's pins equal to a
+  reference service that Dependabot does watch, and sync from there.
 
 ### Dependencies / vulnerability triage
 - **A medium CVE in a dev dependency vs. a low in a runtime one: which first?** Depends on reachability and exposure. A dev-only dependency that never ships is lower risk. Prioritize by: is it in prod, is the vulnerable code path reachable, is it internet-facing, is there a known exploit (CISA KEV, EPSS).
@@ -271,4 +274,5 @@ Sources: [Aqua Security](https://www.aquasec.com/blog/trivy-supply-chain-attack-
 - I named an env var `DOCKER_CONTEXT` and broke the first CI run (`no builder "." found`): the docker CLI reads that
   variable itself. Small, but a true story about why you run the pipeline before trusting it.
 - The template has rendered services only in CI and on my machine. #19 is the first service generated for real.
-  Dependabot's handling of the `{{cookiecutter.service_slug}}` directory path is unverified until its first weekly run.
+  Dependabot can't watch the template directory (`{{ }}` reads as a glob), so the template's pins are synced from
+  payroll-api; that sync isn't automated yet (#76).

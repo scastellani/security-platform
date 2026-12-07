@@ -39,7 +39,8 @@ partially parses `wsgi.py`), and builds and smoke-tests the generated image.
   directory if it created it, and tests show nothing is left behind (`../escaped` included). If a portal or bot ever
   runs the template for users, validate the input *before* calling cookiecutter.
 - **Duplicated pins.** The template carries its own dependency, base-image and action pins, and the template test
-  carries its own Semgrep version. Dependabot covers the template directory (verify it handles the `{{ }}` path).
-  The Semgrep version must be bumped alongside the pipeline.
+  carries its own Semgrep version. Dependabot **can't** watch the template: it rejects `{{cookiecutter.service_slug}}`
+  as a glob, and an invalid config stops all version updates. Pins are kept equal to payroll-api's (which Dependabot
+  does update) and synced by a follow-up (#76). The Semgrep version must be bumped alongside the pipeline.
 - **Updating `pipeline_sha` is part of releasing the pipeline.** A new `pipeline-vX` tag also bumps the default in
   `cookiecutter.json`, or new services start on the old version.
