@@ -171,9 +171,10 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(&b, "http_requests_total{method=%q,path=%q,status=%q} %d\n", p[0], p[1], p[2], s.counter[k])
 	}
 	s.mu.Unlock()
-	// text/plain + nosniff: browsers never render this as HTML, so Semgrep's XSS rule on this Write is a false
-	// positive (code scanning alert dismissed with this reason, PR #78). The labels are bounded (see methodLabel).
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	// Suppressed in code, not by dismissing alerts, so the reason ships with every service (alerts are per repo):
+	// text/plain + nosniff is never rendered as HTML, and every label comes from a bounded set (see methodLabel).
+	// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 	_, _ = w.Write([]byte(b.String()))
 }
 

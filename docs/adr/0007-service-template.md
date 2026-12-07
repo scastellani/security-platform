@@ -10,8 +10,9 @@ deleting the business code is how services inherit half the controls and none of
 ## Decision
 `templates/python-service/` is a cookiecutter template. Generate a service with:
 ```bash
-cookiecutter gh:scastellani/security-platform --directory templates/python-service --checkout <commit SHA>
+cruft create https://github.com/scastellani/security-platform --directory templates/python-service --checkout <commit SHA>
 ```
+(`cruft create` runs cookiecutter and records the template version in `.cruft.json`, so fixes can roll out later: ADR 0009.)
 (`templates/go-service` for Go, ADR 0008.) Check out a commit SHA: `pipeline-v1.0.0` predates the templates, and
 template version tags arrive with the rollout work (#20).
 **What a generated service gets:** the app security defaults (fail-closed config, constant-time token check, JSON
