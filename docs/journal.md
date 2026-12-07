@@ -201,3 +201,23 @@ Pins past the cooldown: setup-go v7.1.0 (2026-11-17), govulncheck v1.10.0 (2026-
   Our first failures were at ~19:15.
 - Effect: no bypass + required checks = nothing can merge anywhere. Nothing was urgent, so I waited, and wrote
   `docs/runbooks/break-glass-merge.md` (not drilled).
+
+## 2026-12-07: #20 resumed after the outage: rollout done, plus a pipeline fix it exposed
+- Background watch on githubstatus.com: Actions operational at 19:56 UTC (incident "monitoring"). Control run:
+  dispatched security-platform's workflow → all jobs success. Only then resumed.
+- ledger-api PR #2 (cruft link): reopened → run created, all 9 checks green → merged.
+- `rollout-template.sh report` → `scastellani/ledger-api  go-service  b4cd2b1  BEHIND: 2 commit(s), template now 6a81e48`
+  (the count is all platform commits in the range, not only template ones: wording nit).
+- `rollout-template.sh update 6a81e48…` → ledger-api PR #3 "Golden-path template update (6a81e48)": .cruft.json,
+  README, server.go, server_test.go, apply-repo-settings.sh. ledger-api's own CI green → merged → report: `up to date`.
+- **But alert #1 stayed open.** Its newest instance was on `main@49addff` at server.go:178 (the suppressed line, shifted
+  by the comment). The analysis still had results=1. Downloaded the SARIF (`Accept: application/sarif+json`): the
+  result was there with `suppressions: [{'state': 'accepted'}]`. My earlier check used Semgrep's **JSON** output, which
+  drops suppressed findings; CI uploads **SARIF**, which keeps them. GitHub's SARIF docs don't mention `suppressions`.
+- Fix (PR #81, `pipeline-v1.1.0` = dd1607b): move suppressed results into the job summary before upload. Tested by
+  extracting the exact step from the YAML and running it on ledger-api's real SARIF: 1 → summary, 0 left.
+  (First attempt broke the YAML: `
+` in a Python-written f-string became real newlines. actionlint caught it.)
+- Pipeline pin rollout: cruft re-renders with stored inputs, so new `pipeline_sha` defaults alone don't reach
+  ledger-api. Added `CRUFT_VARS` (`--variables-to-update`). Rehearsed: `uses: …@8a8036c # pipeline-v1.0.0` →
+  `@dd1607b # pipeline-v1.1.0`, plus the inherited ADRs' status line. The `{% now %}` dates don't change (both renders same day).

@@ -215,6 +215,12 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
   recorded inputs reproduce it exactly. The rehearsed update touched exactly the 3 intended files.
 - **Takeaway line:** "The platform opens the PR; the service's CI tests it; the service team merges it. That scales to
   40 repos without anyone pushing to someone else's main."
+- **What the rollout exposed:** after the update merged, the alert I expected to close stayed open. The SARIF still
+  carried the suppressed finding (`suppressions: [{state: accepted}]`), and code scanning ignores that. I'd verified the
+  suppression with Semgrep's JSON output, but CI uploads SARIF. So the pipeline got a fix (pipeline-v1.1.0), and the
+  pin bump rolled out through the same PR mechanism, with the stored inputs updated.
+- **Second takeaway:** "Verify with the same artifact the system consumes. JSON said 0 findings; the SARIF GitHub
+  ingested said 1."
 
 ### 22. Diagnosing a CI platform outage before the status page did (M2 #20)
 - **What happened:** PR events produced no runs, then runs ended in `startup_failure`.
