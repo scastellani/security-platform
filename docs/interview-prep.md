@@ -84,6 +84,20 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **Takeaway line:** "If the gate blocks on things developers can't fix, they'll get it disabled. Unfixed CVEs are
   tracked centrally and rescanned weekly. They're visible, just not blocking."
 
+### 9. Green CI isn't the same as safe to merge (M1, Dependabot #3 → #67)
+- **Situation:** Dependabot proposed gunicorn 23 → 27, a major upgrade of the production web server. All 8 checks were green.
+- **Insight:** the unit tests use Flask's test client, so **gunicorn never ran in CI**. Green meant "the scanners are
+  happy", not "the server works".
+- **Action:** smoke-tested by hand, merged, then closed the gap: CI now starts the real image in prod mode and asserts
+  health, auth (401/200), non-root UID, and fail-closed startup.
+- **Takeaway line:** "Before you auto-merge anything, know what your checks actually exercise. That smoke test is the
+  prerequisite for auto-merging patch updates safely."
+
+### 10. Triage decisions on real dependency PRs (M1)
+- Security patch (flask 3.1.3) → merge. Dev-only major with a CVE fix (pytest 9) → merge on green tests.
+  Runtime major (gunicorn 27) → verify behavior first. Python 3.12 → 3.15 base → close, deliberate upgrade later.
+- **Takeaway line:** "Same bot, four different decisions. The rules are written down, so they can eventually be automated."
+
 ---
 
 ## Questions to expect
