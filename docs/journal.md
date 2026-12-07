@@ -221,3 +221,9 @@ Pins past the cooldown: setup-go v7.1.0 (2026-11-17), govulncheck v1.10.0 (2026-
 - Pipeline pin rollout: cruft re-renders with stored inputs, so new `pipeline_sha` defaults alone don't reach
   ledger-api. Added `CRUFT_VARS` (`--variables-to-update`). Rehearsed: `uses: …@8a8036c # pipeline-v1.0.0` →
   `@dd1607b # pipeline-v1.1.0`, plus the inherited ADRs' status line. The `{% now %}` dates don't change (both renders same day).
+- Rolled out from the merged template (d8a54db) with `CRUFT_VARS` → ledger-api PR #4: the same 7 files as the
+  rehearsal (pipeline pin `@8a8036c` → `@dd1607b`, .cruft.json, README, 4 inherited ADR status lines). ledger-api CI
+  green; its sast log: `suppressed in code: 1`. Merged.
+- **Result:** ledger-api alert #1 `fixed` at 20:12:46 UTC, 0 open alerts; `report` → `go-service d8a54db up to date`.
+  #20 closed. Not done: no separate break-it test for the SARIF filter (a non-suppressed finding should still reach
+  code scanning). The step only removes results that carry `suppressions`, but I didn't prove that in CI.
