@@ -18,8 +18,11 @@ repos() {
   gh search repos --owner "$owner" --topic golden-path --json fullName -q '.[].fullName'
 }
 
-cruft_field() { # repo field → value from the service's .cruft.json on its default branch
-  gh api "repos/$1/contents/.cruft.json" -H "Accept: application/vnd.github.raw" -q ".$2" 2>/dev/null || true
+cruft_field() { # repo field → value from the service's .cruft.json on its default branch; empty if there is none
+  local out
+  # On a 404, gh prints the error JSON to stdout: discard it rather than mistake it for a value.
+  out=$(gh api "repos/$1/contents/.cruft.json" -H "Accept: application/vnd.github.raw" -q ".$2" 2>/dev/null) || return 0
+  printf '%s' "$out"
 }
 
 report() {
