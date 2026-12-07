@@ -31,3 +31,30 @@ This is the source for interview stories ("I reproduced X and fixed it").
   flask CVE-2026-27205 (low, session `Vary: Cookie`, we don't use sessions), pytest CVE-2025-71176 (medium, dev-only).
   Fix PRs #58 / #4 held until M1 CI can test them.
 - Researched the March 2026 trivy-action tag compromise; it drives M1's SHA-pinning (see interview-prep).
+
+## 2026-12-07: M1 security pipeline (PRs #63, #64, break-it #65)
+**Built:** `.github/workflows/security.yml`: test, Semgrep, Trivy fs, gitleaks (full history), Trivy image, in parallel.
+SHA-pinned actions, tool binaries pinned by version + SHA-256 (verified locally before committing), `permissions: {}`
+default, Trivy v0.76.2 not v0.77.0 (5 days old, so a cooldown). Gate policy in ADR 0005. Full run: **~40 seconds**.
+
+**First run found 2 real issues before any planting:**
+- Container: 7 HIGH in OpenSSL/zstd on the base image I'd pinned that same day (fixes existed in Debian).
+  Fix: `apt-get upgrade` in the runtime stage → `libssl3t64 3.5.10`, `libzstd1 deb13u1`.
+- gitleaks: `curl-auth-header` in README (`Bearer local-test`, a placeholder). **False positive.** Ignored by exact
+  fingerprint in `.gitleaksignore`, not by disabling the rule; README switched to `$API_TOKEN`.
+
+**Required checks:** all 5 jobs added to the ruleset, bound to the GitHub Actions app (`integration_id: 15368`).
+
+**Break-it (#65): each layer tested:**
+| Plant | Caught by | Evidence |
+|---|---|---|
+| Realistic fake AWS key | Push protection (layer 1) | `GH013 … Amazon AWS Access Key ID` + `Secret Access Key`, push rejected |
+| Generic API key | pre-commit gitleaks (layer 2) | `RuleID: generic-api-key`, commit blocked |
+| Same key, `--no-verify` | push protection **missed it** (no pattern); CI gitleaks (layer 3) | `leaks found: 1` |
+| PyYAML 5.3.1 | Trivy fs | `CVE-2020-14343 CRITICAL, fixed 5.4` |
+| python:3.12.0-slim, patch step removed | Trivy image | `Total: 96 (HIGH: 83, CRITICAL: 13)` |
+| `shell=True` with user input, `yaml.load` | Semgrep | 5 blocking: subprocess-injection, subprocess-shell-true, avoid-pyyaml-load… |
+- Unit tests **passed** on the planted branch: functional tests don't catch security bugs.
+- Merge: `the base branch policy prohibits the merge`. API: admin `current_user_can_bypass: never`.
+- Closed unmerged. Note: the fake key commits still exist on GitHub by SHA after branch deletion; with a real key → rotate.
+- Then asked Dependabot to rebase #2, #3, #4, #58 so the new pipeline tests them.
