@@ -10,6 +10,11 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+    # Digest + patch bumps of 3.12-slim are automatic. A Python minor upgrade (3.12 → 3.13+) is a
+    # deliberate decision with its own testing, not a weekly bot PR.
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions   # keeps SHA-pinned actions current
     directory: /
     schedule: { interval: weekly }
