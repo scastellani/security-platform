@@ -1,5 +1,5 @@
-# Security pipeline: SAST, SCA, secrets, container scanning → SARIF in the Security tab.
-# Gate policy (ADR 0005): report everything, block only on HIGH/CRITICAL that have a fix available.
+# payroll-api CI: the service's own tests + the golden-path security pipeline.
+# This file is what a service owns. Scanners, versions and gate policy live in security-pipeline.yml (ADR 0006).
 name: security
 
 on:
@@ -16,15 +16,6 @@ permissions: {}
 concurrency:
   group: security-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  # Tools pinned by version AND checksum, which is stored here, not fetched from the same release.
-  # Cooldown: adopt releases after ~2 weeks (malicious releases are usually caught within days).
-  TRIVY_VERSION: "0.76.2"
-  TRIVY_SHA256: "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
-  GITLEAKS_VERSION: "8.30.1"
-  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
-  SEMGREP_VERSION: "1.186.0"
 
 jobs:
   test:
@@ -45,141 +36,13 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
 
-  sast:
-    name: sast (semgrep)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  security:
+    # Same repo, so a local path: a PR that changes the pipeline is tested by that PR.
+    # Other repos pin a commit SHA instead (see the header of security-pipeline.yml).
+    uses: ./.github/workflows/security-pipeline.yml
     permissions:
       contents: read
-      security-events: write   # upload SARIF to code scanning
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install semgrep
-        run: pip install "semgrep==${SEMGREP_VERSION}"
-      - name: Scan (report everything)
-        run: |
-          semgrep scan --config p/default --metrics=off \
-            --sarif-output=semgrep.sarif --json-output=semgrep.json --quiet
-      - name: Upload SARIF
-        if: always() && hashFiles('semgrep.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          sarif_file: semgrep.sarif
-          category: semgrep
-      - name: Gate (block on ERROR severity only)
-        run: |
-          n=$(jq '[.results[] | select(.extra.severity == "ERROR")] | length' semgrep.json)
-          jq -r '.results[] | select(.extra.severity == "ERROR") | "::error file=\(.path),line=\(.start.line)::\(.check_id): \(.extra.message)"' semgrep.json
-          echo "blocking findings: $n"
-          test "$n" -eq 0
-
-  sca:
-    name: sca (trivy fs)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install trivy (version + checksum pinned)
-        run: |
-          f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
-          curl -sSfLo "$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$f"
-          echo "${TRIVY_SHA256}  $f" | sha256sum -c -
-          tar -xzf "$f" trivy && sudo mv trivy /usr/local/bin/
-      - name: Scan dependencies (report everything)
-        run: trivy fs . --scanners vuln --format sarif --output trivy-fs.sarif
-      - name: Upload SARIF
-        if: always() && hashFiles('trivy-fs.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          sarif_file: trivy-fs.sarif
-          category: trivy-fs
-      - name: Gate (HIGH/CRITICAL with a fix available)
-        run: |
-          trivy fs . --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-            --ignorefile .trivyignore.yaml --exit-code 1 --format table
-
-  secrets:
-    name: secrets (gitleaks)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0               # full history: a secret deleted in a later commit is still leaked
-          persist-credentials: false
-      - name: Install gitleaks (version + checksum pinned)
-        run: |
-          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          curl -sSfLo "$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
-          echo "${GITLEAKS_SHA256}  $f" | sha256sum -c -
-          tar -xzf "$f" gitleaks && sudo mv gitleaks /usr/local/bin/
-      - name: Scan git history (any secret blocks)
-        run: gitleaks git --redact --report-format sarif --report-path gitleaks.sarif --exit-code 1
-      - name: Upload SARIF
-        if: always() && hashFiles('gitleaks.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          sarif_file: gitleaks.sarif
-          category: gitleaks
-
-  image:
-    name: container (trivy image)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build image
-        run: docker build -t "payroll-api:${GITHUB_SHA}" .
-      - name: Smoke test (the real server, not the test client)
-        # Unit tests use Flask's test client, so they never start gunicorn. This catches broken runtime
-        # upgrades (e.g. a gunicorn major bump) and proves the hardening actually ships.
-        run: |
-          token=$(openssl rand -hex 16)
-          docker run -d --name smoke -p 8080:8080 -e APP_ENV=prod -e API_TOKEN="$token" "payroll-api:${GITHUB_SHA}"
-          for i in $(seq 1 30); do curl -sf localhost:8080/healthz >/dev/null && break; sleep 1; done
-          set -x
-          curl -sf localhost:8080/healthz
-          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/employees/e1)" = 401
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" localhost:8080/employees/e1)" = 200
-          test "$(docker exec smoke id -u)" = 10001
-          # fail closed: prod without a secret must refuse to start
-          ! docker run --rm -e APP_ENV=prod "payroll-api:${GITHUB_SHA}" python -c "from payroll_api.config import load_config; load_config()"
-      - name: Smoke test logs
-        if: always()
-        run: docker logs smoke 2>&1 | tail -20 || true
-      - name: Install trivy (version + checksum pinned)
-        run: |
-          f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
-          curl -sSfLo "$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$f"
-          echo "${TRIVY_SHA256}  $f" | sha256sum -c -
-          tar -xzf "$f" trivy && sudo mv trivy /usr/local/bin/
-      - name: Scan image (report everything)
-        run: trivy image "payroll-api:${GITHUB_SHA}" --format sarif --output trivy-image.sarif
-      - name: Upload SARIF
-        if: always() && hashFiles('trivy-image.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          sarif_file: trivy-image.sarif
-          category: trivy-image
-      - name: Gate (HIGH/CRITICAL with a fix available)
-        run: |
-          trivy image "payroll-api:${GITHUB_SHA}" --severity HIGH,CRITICAL --ignore-unfixed \
-            --ignorefile .trivyignore.yaml --exit-code 1 --format table
+      security-events: write   # ceiling for the called jobs; no secrets passed (no `secrets: inherit`)
+    with:
+      image-name: payroll-api
+      smoke-test: scripts/smoke-test.sh
