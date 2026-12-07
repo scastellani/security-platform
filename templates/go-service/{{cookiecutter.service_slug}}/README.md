@@ -30,6 +30,10 @@ bash scripts/apply-repo-settings.sh             # after the first push to main: 
 | Dependency, base image and action updates | `.github/dependabot.yml` |
 | Protected main, required checks, no bypass | `.github/rulesets/main.json` |
 
+## Template updates
+`.cruft.json` records which golden-path template version this service came from. The platform team rolls template
+fixes out as PRs (`cruft update`). Review and merge them like any other PR; don't edit `.cruft.json` by hand.
+
 ## Accepting a risk
 Never disable a scanner. Add a reasoned, expiring entry to `.trivyignore.yaml` or a fingerprint to `.gitleaksignore`,
 in a PR that the security owners review.
