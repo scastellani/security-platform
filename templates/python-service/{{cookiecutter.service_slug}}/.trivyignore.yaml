@@ -1,0 +1,9 @@
+# Accepted risks. Every entry needs: why it's safe, who accepted it, and when it expires.
+# Expired entries stop being ignored automatically, so the finding comes back and forces a re-review.
+#
+# vulnerabilities:
+#   - id: CVE-YYYY-NNNNN
+#     paths: ["requirements.txt"]
+#     statement: "Not reachable: we never call X. Accepted by @scastellani, PR #NN."
+#     expired_at: 2027-03-01
+vulnerabilities: []
