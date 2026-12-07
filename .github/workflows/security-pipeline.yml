@@ -153,14 +153,14 @@ jobs:
       security-events: write
     env:
       IMAGE: ${{ inputs.image-name }}:${{ github.sha }}
-      DOCKER_CONTEXT: ${{ inputs.docker-context }}
+      BUILD_CONTEXT: ${{ inputs.docker-context }}   # not DOCKER_CONTEXT: the docker CLI reads that as its daemon context
       SMOKE_TEST: ${{ inputs.smoke-test }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build image
-        run: docker build -t "$IMAGE" "$DOCKER_CONTEXT"
+        run: docker build -t "$IMAGE" "$BUILD_CONTEXT"
       - name: Smoke test (caller-provided)
         if: inputs.smoke-test != ''
         run: bash "$SMOKE_TEST"
