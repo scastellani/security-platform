@@ -15,6 +15,7 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 > Branch protection is code with no bypass, not even for me as admin. I proved each layer by planting a secret,
 > a vulnerable dependency, an old base image and a command injection, and watched each one get caught.
 > The pipeline ships as a versioned reusable workflow, so a new service gets it in one line.
+> A second service in Go, in its own repo, got the whole pipeline from one pinned line.
 > Next I'm layering on supply-chain signing, IaC and Kubernetes policy, and routing findings to owning teams."
 
 *(Update this as milestones land.)*
@@ -178,6 +179,30 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
   working copy. Now there's a test for the file, and the next step is a drift check on the live state."
 - **Why tell this one:** it shows root-cause analysis, owning a mistake, and fixing the class of bug, not just the instance.
 
+### 18. Same pipeline, new language, new repo: zero changes (M2 #19, scastellani/ledger-api)
+- **Situation:** "reusable" was a design claim with one caller.
+- **Action:** a Go template (stdlib only, distroless), then generated `ledger-api` from GitHub and pushed it as a new
+  repo. Its CI calls the pipeline by pinned SHA.
+- **Result:** first run green on all 6 jobs, with no pipeline changes. SARIF landed in the new repo's own Security tab.
+  The image is 17.4 MB with **0** Trivy findings, against dozens on the Debian-based Python image.
+- **Takeaway line:** "The platform owns the gate, the service owns its language. Go adds govulncheck in its own
+  workflow; everything shared came from one pinned line."
+
+### 19. Presence vs. reachability, shown on one PR (ledger-api PR #1)
+- Planted `golang.org/x/net v0.17.0`, calling only `html.EscapeString`: Trivy blocked on 9 HIGH, govulncheck
+  passed (0 of 21 known vulns reachable), and Trivy *image* passed because the linker dropped x/net from the binary.
+- Then called `html.Parse`: govulncheck failed with a call trace to the exact line.
+- **Takeaway line:** "Presence tells you what to upgrade eventually; reachability tells you what's urgent. I gate on
+  both, and use reachability to prioritize and to justify a time-boxed exception, never to skip the upgrade."
+
+### 20. A false positive hid a real DoS (PR #78, code scanning #810)
+- Semgrep flagged an XSS on the `/metrics` write. It was false (text/plain + nosniff), and the ruleset wouldn't let
+  me merge until the review thread was resolved, so I had to actually look.
+- On the same line: the metric's `method` label came from the client. 200 junk methods → 202 series in Go, 85 in
+  the Python service, never freed. Memory growth inside the service, and cardinality explosion in Prometheus.
+- Fixed in the template with a test that fails without the fix; the Python rollout is #20.
+- **Takeaway line:** "Triaging a false positive is still reading the code. Dismiss the finding, keep looking."
+
 ---
 
 ## Questions to expect
@@ -254,6 +279,18 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
   a glob, and the whole config is rejected, which stops *all* version updates. I keep the template's pins equal to a
   reference service that Dependabot does watch, and sync from there.
 
+- **Why distroless?** No shell, no package manager, almost nothing to patch: 0 Trivy findings vs dozens on a
+  Debian slim base. Cost: no `exec sh` debugging (use `kubectl debug` ephemeral containers), healthchecks built into the binary.
+- **Trivy vs govulncheck?** Trivy: everything *present* (manifests, images, any language). govulncheck: only what's
+  *reachable* in Go via the call graph, including the stdlib. Gate on presence (fixable HIGH/CRIT), triage by reachability.
+- **Why does a new PR finding block merge if your gate only blocks on ERROR?** Code scanning comments on new findings
+  in the diff, and the ruleset requires resolved threads. So nothing new merges *unseen*: a human resolves it (fix,
+  or dismiss with a reason). Findings on `main` from scheduled scans don't get that, which is why they need routing (M8).
+- **Do dismissals carry across repos?** No. Alerts are per repo. Put justified suppressions in the code
+  (`// nosemgrep: rule -- reason`) so they ship with the template and get reviewed.
+- **Why stdlib-only in the Go template?** Every module is supply-chain surface (and Dependabot/SCA work). Go's stdlib
+  covers HTTP, JSON logging and crypto. Add dependencies deliberately.
+
 ### Dependencies / vulnerability triage
 - **A medium CVE in a dev dependency vs. a low in a runtime one: which first?** Depends on reachability and exposure. A dev-only dependency that never ships is lower risk. Prioritize by: is it in prod, is the vulnerable code path reachable, is it internet-facing, is there a known exploit (CISA KEV, EPSS).
 - **Why group Dependabot PRs?** One PR per package floods teams and trains them to ignore PRs. Group minor/patch; keep majors separate because they break things.
@@ -287,10 +324,9 @@ Sources: [Aqua Security](https://www.aquasec.com/blog/trivy-supply-chain-attack-
   the API: `current_user_can_bypass: never` for an admin user, with zero bypass actors.
 - `apt-get upgrade` in the Dockerfile trades reproducibility for patch speed. Be ready to defend it, or to describe the
   alternative (rebuild nightly from a fresh upstream digest, or a distroless/minimal base with fewer packages to patch).
-- The golden path has one consumer so far (payroll-api). The Go service (#19) is its first real second caller; until
-  then "reusable" is shown by design, not by adoption. Version tags + SHA pinning only matter across repos, and this is one repo.
+- The golden path has two consumers (payroll-api, ledger-api), both mine. Real adoption problems (teams lagging on
+  pins, wanting to opt out) haven't happened to me, so describe them as expected, not experienced.
 - I named an env var `DOCKER_CONTEXT` and broke the first CI run (`no builder "." found`): the docker CLI reads that
   variable itself. Small, but a true story about why you run the pipeline before trusting it.
-- The template has rendered services only in CI and on my machine. #19 is the first service generated for real.
-  Dependabot can't watch the template directory (`{{ }}` reads as a glob), so the template's pins are synced from
+- Dependabot can't watch the template directory (`{{ }}` reads as a glob), so the template's pins are synced from
   payroll-api; that sync isn't automated yet (#76).

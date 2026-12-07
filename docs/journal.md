@@ -143,3 +143,33 @@ Dependabot, CODEOWNERS, ruleset, pre-commit, smoke test and inherited ADRs 0001�
   Runs in template CI on both. Live-vs-file drift detection: #77.
 - Process change: stage explicit paths and review `git diff --cached` before committing. No more `-a` on
   branches that carry unrelated changes.
+
+## 2026-12-07: M2 #19 Go service, second repo (PR #78, scastellani/ledger-api)
+**Built:** `templates/go-service/`, stdlib only. Same defaults as Python, plus: `Bearer` scheme required, auth compares
+fixed-length SHA-256 hashes (no length leak), validated request IDs, server timeouts, graceful SIGTERM. Static binary
+on distroless (17.4 MB, no shell), UID 10001, self-probing healthcheck. Caller adds `sca (govulncheck)`. ADR 0008.
+Pins past the cooldown: setup-go v7.1.0 (2026-11-17), govulncheck v1.10.0 (2026-11-17), golang/distroless by digest.
+- **Local, before pushing** (Go in Docker, no local toolchain): gofmt clean, vet ok, `go test -race` ok, govulncheck
+  "No vulnerabilities found", actionlint/shellcheck clean.
+- Things that broke locally: gofmt map alignment; `docker top -o uid` → `Couldn't find PID field in ps output`
+  (fixed: `-eo uid,pid`); Git Bash rewrote `/app` into a Windows path, exit 127 (fixed: `MSYS_NO_PATHCONV=1` in
+  the script); a Python heredoc turned `\1` into a control character in the apply script.
+- Proved the fail-closed check can fail: a server that starts instead of refusing gives `timeout` rc 124, not 1.
+- `check-required-checks.py` caught the missing ruleset entry for `template (go-service)` before I added it.
+- **Merge BLOCKED with all checks green:** code scanning posted Semgrep `no-direct-write-to-responsewriter` (WARNING) as a
+  review thread, and the ruleset requires resolved threads. Triage: XSS is a false positive (text/plain + nosniff),
+  dismissed #810 with the reason. **But on the same line:** the `method` metric label was client-controlled. 200 junk
+  methods → ledger-api 1 → 202 series, payroll-api 0 → 85. Fixed in the Go template (`OTHER`), test red (200 series)
+  then green. Python fix → #20.
+- **Generated for real from GitHub:** `cookiecutter gh:scastellani/security-platform --directory templates/go-service
+  --checkout b4cd2b1…` → `gh repo create scastellani/ledger-api --public --source . --push`.
+- **First cross-repo run, pipeline unchanged:** all 6 jobs green (govulncheck 37s, test 45s, trivy fs 21s, image 56s,
+  gitleaks 14s, semgrep 33s). SARIF in ledger-api's own Security tab: trivy-image **0**, trivy-fs 0, gitleaks 0,
+  semgrep 1 (the same /metrics false positive: **dismissals don't travel across repos** → inline nosemgrep, #20).
+- `bash scripts/apply-repo-settings.sh` in ledger-api → `ruleset created: protect-main`, active, no bypass, 6 required.
+- **Break-it (ledger-api PR #1), reachability vs presence**, golang.org/x/net v0.17.0:
+  | Plant | trivy fs | govulncheck | trivy image |
+  |---|---|---|---|
+  | A: only `html.EscapeString` | **fail**: 9 HIGH, all fixed | pass: 0 of 21 known reachable | pass: x/net not linked into the binary |
+  | B: calls `html.Parse` | **fail** | **fail**: 10 vulns, trace `render.go:15 render.Parse calls html.Parse` | pass |
+  Merge BLOCKED throughout; closed unmerged.

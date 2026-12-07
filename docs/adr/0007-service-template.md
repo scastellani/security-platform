@@ -10,8 +10,10 @@ deleting the business code is how services inherit half the controls and none of
 ## Decision
 `templates/python-service/` is a cookiecutter template. Generate a service with:
 ```bash
-cookiecutter gh:scastellani/security-platform --directory templates/python-service --checkout pipeline-v1.0.0
+cookiecutter gh:scastellani/security-platform --directory templates/python-service --checkout <commit SHA>
 ```
+(`templates/go-service` for Go, ADR 0008.) Check out a commit SHA: `pipeline-v1.0.0` predates the templates, and
+template version tags arrive with the rollout work (#20).
 **What a generated service gets:** the app security defaults (fail-closed config, constant-time token check, JSON
 logs with request ID, forwarded-for off by default, `nosniff`), tests that pin those behaviors, the hardened
 Dockerfile (UID 10001, digest-pinned base, `--no-control-socket`), a caller workflow pinned to the pipeline **SHA**,
