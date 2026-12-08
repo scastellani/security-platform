@@ -13,10 +13,16 @@ provider "aws" {
   }
 }
 
+variable "account_id" {
+  description = "AWS account for payroll-api (set by the deploy pipeline in M4)."
+  type        = string
+}
+
 module "access_logs" {
-  source = "../modules/s3-bucket"
-  name   = "payroll-api-access-logs"
-  kind   = "access-logs"
+  source     = "../modules/s3-bucket"
+  name       = "payroll-api-access-logs"
+  kind       = "access-logs"
+  account_id = var.account_id
 }
 
 # Payroll export files (PII). The secure defaults need no options.
@@ -24,4 +30,5 @@ module "exports" {
   source            = "../modules/s3-bucket"
   name              = "payroll-api-exports"
   access_log_bucket = module.access_logs.id
+  account_id        = var.account_id
 }

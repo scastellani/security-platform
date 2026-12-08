@@ -1,11 +1,8 @@
 # Tests against a mocked AWS provider: `apply` here creates nothing real, so no credentials and no cost. Run: terraform test (in the module dir).
-mock_provider "aws" {
-  mock_data "aws_caller_identity" {
-    defaults = { account_id = "111122223333" }
-  }
-}
+mock_provider "aws" {}
 
 variables {
+  account_id        = "111122223333"
   name              = "payroll-exports-test"
   access_log_bucket = "payroll-access-logs-test"
 }

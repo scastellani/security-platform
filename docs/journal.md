@@ -269,3 +269,17 @@ Pins past the cooldown: setup-go v7.1.0 (2026-11-17), govulncheck v1.10.0 (2026-
   `-lockfile=readonly`.
 - Correction to #21's ADR: "a skipped job satisfies the required check" is GitHub's documented behavior; not yet
   observed here (this repo's iac job runs from now on).
+
+## 2026-12-07: M3 #23 Rego on the plan JSON (conftest v0.71.1)
+- Decision with the user: offline plan now (dummy credentials, provider skip flags), real plan in M4.
+- Offline plan of the naive fixture worked, and showed the catch: `aws_s3_bucket_policy.exports` policy unknown at
+  plan (it references the bucket ARN, assigned at apply). Policy can't judge what it can't see → fail closed.
+- Module change: ARN built from the name (`local.bucket_arn`); `account_id` input replaces `aws_caller_identity`
+  (a data source would need an API call). Module tests 4/4, root 1/1 after. Checkov on infra: 33 passed / 0 failed
+  (was 35/0; not investigated). Trivy: 0 HIGH/CRITICAL.
+- My edit script tripped its own assertion: the new comment contained the string it asserted was gone.
+- `conftest verify`: 13 passed. Planted fixture: **7 failures**: 4 access-block flags, unknown policy, port 22,
+  **port 8000 (both scanners missed it)**, exit 1. payroll-api: 8 passed, exit 0, and both bucket policies were
+  known in its plan (Sids DenyInsecureTransport, S3ServerAccessLogDelivery), so the pass isn't vacuous.
+- CI job `policy (conftest on plan)` (required): unit tests; every root passes; the fixture must still fail with the
+  port-8000, access-block and unknown-policy messages.

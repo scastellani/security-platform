@@ -16,6 +16,7 @@ Write an ADR whenever you add or change a security control. Supersede old ones i
 | [0009](0009-template-rollout-with-cruft.md) | Template fixes roll out to services as PRs, via cruft | Accepted |
 | [0010](0010-iac-scanning-trivy-and-checkov.md) | Terraform is scanned by Trivy (severity gate) and Checkov (gap-filling gate) | Accepted |
 | [0011](0011-secure-by-default-s3-module.md) | S3 buckets come from one secure-by-default module | Accepted |
+| [0012](0012-policy-as-code-on-terraform-plan.md) | Org policy runs as Rego on the Terraform plan, offline until M4 | Accepted |
 
 ## Template
 ```

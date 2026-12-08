@@ -63,6 +63,42 @@ jobs:
             echo "::endgroup::"
           done
 
+  policy:
+    name: policy (conftest on plan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      CONFTEST_IMAGE: "openpolicyagent/conftest@sha256:0e77cdf7c1fcde035f3c579e4aaa6664ee2a8be5777eaa9af9f520cdd02280c0" # v0.71.1
+      TF_VAR_account_id: "111122223333"   # placeholder: offline plan (ADR 0012); M4's real plan uses the real account
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Policy unit tests
+        run: docker run --rm -v "$PWD:/project" -w /project "$CONFTEST_IMAGE" verify --policy policy/terraform
+      - name: Every Terraform root passes the policy (offline plan, no credentials)
+        run: |
+          mkdir -p .plans
+          for d in infra/*/; do
+            d=${d%/}; [ "$d" = infra/modules ] && continue
+            bash scripts/plan-json.sh "$d" ".plans/$(basename "$d").json"
+            docker run --rm -v "$PWD:/project" -w /project "$CONFTEST_IMAGE" test --no-color \
+              --policy policy/terraform ".plans/$(basename "$d").json"
+          done
+      - name: The planted violations are still caught (incl. the port both scanners miss)
+        run: |
+          bash scripts/plan-json.sh tests/iac/naive .plans/naive.json
+          if docker run --rm -v "$PWD:/project" -w /project "$CONFTEST_IMAGE" test --no-color \
+               --policy policy/terraform .plans/naive.json > naive.out; then
+            echo "::error::policy passed the planted-violation fixture"; exit 1
+          fi
+          cat naive.out
+          grep -q "ingress 8000-8000/tcp from 0.0.0.0/0" naive.out
+          grep -q "block_public_policy must be true" naive.out
+          grep -q "policy is unknown until apply" naive.out
+
   security:
     # Same repo, so a local path: a PR that changes the pipeline is tested by that PR.
     # Other repos pin a commit SHA instead (see the header of security-pipeline.yml).

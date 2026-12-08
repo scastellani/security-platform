@@ -46,6 +46,10 @@
             "integration_id": 15368
           },
           {
+            "context": "policy (conftest on plan)",
+            "integration_id": 15368
+          },
+          {
             "context": "security / sast (semgrep)",
             "integration_id": 15368
           },
