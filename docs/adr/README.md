@@ -14,6 +14,7 @@ Write an ADR whenever you add or change a security control. Supersede old ones i
 | [0007](0007-service-template.md) | New services start from a tested cookiecutter template | Accepted |
 | [0008](0008-go-services-distroless-govulncheck.md) | Go services: static binary on distroless, govulncheck in CI | Accepted |
 | [0009](0009-template-rollout-with-cruft.md) | Template fixes roll out to services as PRs, via cruft | Accepted |
+| [0010](0010-iac-scanning-trivy-and-checkov.md) | Terraform is scanned by Trivy (severity gate) and Checkov (gap-filling gate) | Accepted |
 
 ## Template
 ```
