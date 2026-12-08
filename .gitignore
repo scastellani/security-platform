@@ -19,3 +19,4 @@ plan.json
 # personal notes, never public
 *.pdf
 private/
+.plans/

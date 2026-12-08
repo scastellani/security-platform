@@ -1,10 +1,11 @@
 # Secure-by-default S3 bucket (#22, ADR 0011). Callers choose a name and where access logs go; everything else is
 # the safe default with no switch to turn it off: no public access, no ACLs, TLS only, versioned, logged,
 # encrypted with a customer-managed key (data buckets).
-data "aws_caller_identity" "current" {}
-
 locals {
   is_data = var.kind == "data"
+  # Built from the name, not the bucket resource's `arn` attribute: the policy is then known at plan time, so
+  # policy-as-code on the plan (#23, policy/terraform) can read it. One using the real ARN is unknown until apply.
+  bucket_arn = "arn:aws:s3:::${var.name}"
 }
 
 # AWS-0089 (no access logging) fires only for kind = "access-logs": a log bucket can't log to itself. Data buckets
@@ -48,7 +49,7 @@ resource "aws_kms_key" "this" {
     Statement = [{
       Sid       = "AccountAdministersKeyViaIAM"
       Effect    = "Allow"
-      Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+      Principal = { AWS = "arn:aws:iam::${var.account_id}:root" }
       Action    = "kms:*"
       Resource  = "*"
     }]
@@ -86,7 +87,7 @@ resource "aws_s3_bucket_policy" "this" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:*"
-        Resource  = [aws_s3_bucket.this.arn, "${aws_s3_bucket.this.arn}/*"]
+        Resource  = [local.bucket_arn, "${local.bucket_arn}/*"]
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
       }],
       local.is_data ? [] : [{
@@ -94,8 +95,8 @@ resource "aws_s3_bucket_policy" "this" {
         Effect    = "Allow"
         Principal = { Service = "logging.s3.amazonaws.com" }
         Action    = "s3:PutObject"
-        Resource  = "${aws_s3_bucket.this.arn}/*"
-        Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id } }
+        Resource  = "${local.bucket_arn}/*"
+        Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } }
       }]
     )
   })

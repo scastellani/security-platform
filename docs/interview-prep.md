@@ -256,6 +256,20 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **Takeaway line:** "Scanners tell you what's wrong after you wrote it. A paved-road module means you never wrote
   it. The scanner then mostly confirms the module is in use."
 
+### 25. Policy as code on the plan, not the code (M3 #23, ADR 0012)
+- **Situation:** both scanners missed a payroll API port open to the internet. Our rule is simple: nothing is
+  reachable from the internet, and no bucket is public.
+- **Action:** Rego (conftest) on `terraform show -json`, which has the values modules compute. Planted fixture: 7
+  violations caught, including port 8000. The real config passes, and I checked the pass wasn't vacuous (the bucket
+  policies were actually readable in the plan). CI requires the fixture to keep failing, so the policy can't quietly regress.
+- **The interesting part:** in the plan, the naive bucket policy is "known after apply": it references the
+  bucket's ARN. A policy engine can't judge what it can't see, so the policy denies unknowns (fail closed), and the
+  module builds its ARN from the name so its policy is checkable.
+- **Constraint handled:** no AWS account yet, so plans run offline (dummy credentials, provider skip flags, no data
+  sources). M4 swaps in a real plan through OIDC; the policies don't change.
+- **Takeaway line:** "Scanners know famous mistakes; Rego encodes *your* rules. Run it on the plan, and fail closed
+  on what the plan can't tell you."
+
 ---
 
 ## Questions to expect
@@ -344,6 +358,10 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
   planned/applied values, `expect_failures` for the guardrails, zero credentials. It proves the code's intent, not
   the cloud's behavior (e.g. it can't prove log delivery works with the bucket policy): that needs a sandbox apply.
 - **Is `terraform validate` enough in CI?** No: it skipped an input validation that a plan caught. Run a mocked plan.
+- **Why run OPA on the plan JSON instead of the .tf files?** The plan has the computed values (modules, variables,
+  `for_each`). But it also has unknowns: decide what to do with them. I deny unknowns that decide exposure.
+- **How do you stop a policy from silently regressing?** Unit tests for each rule, plus a fixture of planted
+  violations that CI requires to keep failing, with the specific messages checked.
 - **Dependabot cooldown?** Version updates wait N days after a release, because malicious or broken releases are
   usually pulled within days. Security updates aren't delayed. Same idea as a cooldown before adopting new scanner versions.
 - **Can Dependabot keep a cookiecutter template current?** Not directly: `{{cookiecutter.x}}` in the directory reads as
@@ -406,3 +424,4 @@ Sources: [Aqua Security](https://www.aquasec.com/blog/trivy-supply-chain-attack-
 - The template rollout has one generated service to roll out to (ledger-api). The mechanics are real; the scale isn't.
 - IaC scanning so far has run on a fixture of planted violations, not on real infra (that's #22). The comparison
   table is one fixture, not a benchmark.
+- The plan-time policy runs on an offline plan of a fresh account (no state, no drift) until M4 adds real AWS access.

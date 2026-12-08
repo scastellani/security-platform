@@ -7,6 +7,15 @@ variable "name" {
   }
 }
 
+variable "account_id" {
+  description = "AWS account that owns the bucket (key policy, log-delivery condition). An input, not a lookup, so a plan needs no AWS API call."
+  type        = string
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.account_id))
+    error_message = "account_id: 12 digits."
+  }
+}
+
 variable "kind" {
   description = "\"data\" (default) or \"access-logs\" (the destination for other buckets' server access logs)."
   type        = string
