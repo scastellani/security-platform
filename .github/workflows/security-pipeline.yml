@@ -1,4 +1,4 @@
-# Golden-path security pipeline (reusable). SAST, SCA, secrets, container scanning → SARIF in the Security tab.
+# Golden-path security pipeline (reusable). SAST, SCA, secrets, IaC, container scanning → SARIF in the Security tab.
 # Gate policy (ADR 0005): report everything, block only on HIGH/CRITICAL that have a fix available.
 # Packaging and versioning (ADR 0006): services call this file instead of copying it, so a fix here reaches every
 # service that pins the new version. Language-specific work (unit tests) stays in the caller.
@@ -35,6 +35,10 @@ on:
         description: Semgrep ruleset.
         type: string
         default: p/default
+      iac-dir:
+        description: Terraform directory to scan (trivy config + checkov). Empty = no IaC, the job is skipped.
+        type: string
+        default: ""
 
 # Caller grants the ceiling; each job here asks for only what it needs (a called workflow can't exceed the caller).
 permissions: {}
@@ -48,6 +52,14 @@ env:
   GITLEAKS_VERSION: "8.30.1"
   GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
   SEMGREP_VERSION: "1.186.0"
+  # Checkov runs from its image, pinned by digest (3.4.14).
+  CHECKOV_IMAGE: "bridgecrew/checkov@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511"
+  # Not applicable to the S3 data we hold (ADR 0010): replication (CKV_AWS_144), event notifications (CKV2_AWS_62),
+  # lifecycle rules (CKV2_AWS_61); and CKV2_AWS_5 (SG not attached) is a false positive for module-only code.
+  CHECKOV_SKIP: "CKV_AWS_144,CKV2_AWS_62,CKV2_AWS_61,CKV2_AWS_5"
+  # Checkov OSS has no severities, so it can't drive a severity gate. It blocks only on checks Trivy misses:
+  # CKV_AWS_70 = bucket policy allows any principal (Trivy only checks the public access block).
+  CHECKOV_HARD_FAIL: "CKV_AWS_70"
 
 jobs:
   sast:
@@ -164,6 +176,56 @@ jobs:
         with:
           sarif_file: gitleaks.sarif
           category: gitleaks
+
+  iac:
+    name: iac (trivy config + checkov)
+    if: inputs.iac-dir != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      IAC_DIR: ${{ inputs.iac-dir }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install trivy (version + checksum pinned)
+        run: |
+          f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfLo "$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$f"
+          echo "${TRIVY_SHA256}  $f" | sha256sum -c -
+          tar -xzf "$f" trivy && sudo mv trivy /usr/local/bin/
+      - name: Scan with trivy config (report everything)
+        run: trivy config "$IAC_DIR" --format sarif --output trivy-config.sarif
+      - name: Scan with checkov (report everything except the skip list)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$CHECKOV_IMAGE" -d "$IAC_DIR" --framework terraform --quiet \
+            --skip-check "$CHECKOV_SKIP" --soft-fail -o sarif --output-file-path ck
+          sudo mv ck/results_sarif.sarif checkov.sarif
+      - name: Upload SARIF (trivy config)
+        if: always() && hashFiles('trivy-config.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
+      - name: Upload SARIF (checkov)
+        if: always() && hashFiles('checkov.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: checkov.sarif
+          category: checkov
+      - name: Gate (trivy config HIGH/CRITICAL)
+        if: always()
+        run: |
+          ignore=(); [ -f .trivyignore.yaml ] && ignore=(--ignorefile .trivyignore.yaml)
+          trivy config "$IAC_DIR" --severity HIGH,CRITICAL "${ignore[@]}" --exit-code 1 --format table
+      - name: Gate (checkov, only the checks trivy misses)
+        if: always()
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$CHECKOV_IMAGE" -d "$IAC_DIR" --framework terraform --quiet \
+            --compact --skip-check "$CHECKOV_SKIP" --soft-fail --hard-fail-on "$CHECKOV_HARD_FAIL"
 
   image:
     name: container (trivy image)
