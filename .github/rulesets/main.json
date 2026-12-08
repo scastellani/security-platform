@@ -42,6 +42,10 @@
             "integration_id": 15368
           },
           {
+            "context": "terraform (fmt, test)",
+            "integration_id": 15368
+          },
+          {
             "context": "security / sast (semgrep)",
             "integration_id": 15368
           },

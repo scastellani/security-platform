@@ -245,6 +245,17 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **Takeaway line:** "Scanners catch famous mistakes. Your org's own rule ('nothing public except via the load
   balancer') needs your own policy. And test the whole path to the developer, not just the exit code."
 
+### 24. Make the secure path the easy path: an S3 module (M3 #22, ADR 0011)
+- **Action:** one module, two inputs (name, log bucket), no switches to turn off the defaults: access block, no ACLs,
+  TLS-only policy, versioning, mandatory access logging, a customer-managed key with rotation. Tested with
+  `terraform test` against a mocked AWS provider, so CI proves it with no credentials and no cost.
+- **What testing found:** `terraform validate` accepted a data bucket with no logging; the rule lives in an input
+  validation that only a plan evaluates. So root configs get a mocked plan test too. And one real AWS constraint
+  shaped the design: log buckets can't use SSE-KMS, so the "log bucket" variant is SSE-S3 with that exception
+  suppressed in code, with the reason.
+- **Takeaway line:** "Scanners tell you what's wrong after you wrote it. A paved-road module means you never wrote
+  it. The scanner then mostly confirms the module is in use."
+
 ---
 
 ## Questions to expect
@@ -329,6 +340,10 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
   short named list of checks Trivy misses. Neither knows your network policy: write that in Rego on the plan JSON.
 - **How do you keep IaC scanning from drowning teams?** Skip list owned centrally, each entry with a reason; block
   only on what matters; everything else is a visible finding, not a red build. Measure the noise before tuning more.
+- **How do you test Terraform without an AWS account?** `terraform test` with `mock_provider`: assertions on the
+  planned/applied values, `expect_failures` for the guardrails, zero credentials. It proves the code's intent, not
+  the cloud's behavior (e.g. it can't prove log delivery works with the bucket policy): that needs a sandbox apply.
+- **Is `terraform validate` enough in CI?** No: it skipped an input validation that a plan caught. Run a mocked plan.
 - **Dependabot cooldown?** Version updates wait N days after a release, because malicious or broken releases are
   usually pulled within days. Security updates aren't delayed. Same idea as a cooldown before adopting new scanner versions.
 - **Can Dependabot keep a cookiecutter template current?** Not directly: `{{cookiecutter.x}}` in the directory reads as

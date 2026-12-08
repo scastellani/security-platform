@@ -251,3 +251,21 @@ Pins past the cooldown: setup-go v7.1.0 (2026-11-17), govulncheck v1.10.0 (2026-
   ROOTPATH). Fix: rewrite uris repo-relative before upload. Re-run: 11 Checkov + 9 Trivy threads, and code
   scanning's own "Trivy" check now fails too (it passed before because no alert mapped onto the diff).
 - Escaping slips again (Python heredocs ate `\` continuations twice); switched to the Edit tool for those lines.
+
+## 2026-12-07: M3 #22 secure-by-default S3 module
+- `infra/modules/s3-bucket` (ADR 0011) + `infra/payroll-api` (exports bucket + access-log bucket). Terraform 1.17.3
+  (digest-pinned image), AWS provider ~> 6.75.
+- `terraform test` with `mock_provider "aws"`: first attempt failed: "Condition expression could not be evaluated"
+  (ARNs unknown at plan). With a mocked provider `command = apply` creates nothing, so the assertion runs use apply.
+- First design used a `terraform_data` precondition for "data buckets must log": the provider rejected the
+  logging resource's null `target_bucket` first. Moved to a cross-variable validation (TF >= 1.9) → clean error.
+- Tests: 4 passed. Mutation: `block_public_policy = false` → "all four public access block flags must be on", 3/1.
+- **Negative control surprise:** payroll-api with `access_log_bucket = null` → `terraform validate`: "Success!".
+  Validate doesn't evaluate those input validations; a plan does. Added a mocked plan test on the root config:
+  same change → "access_log_bucket is required for kind = "data"", 0 passed 1 failed.
+- Scans on `infra/`: Trivy 0 HIGH/CRITICAL, 1 LOW (AWS-0089, the log bucket not logging to itself: correct exception,
+  suppressed in code with the reason) → 0 after. Checkov: 35 passed, 0 failed.
+- CI: `terraform (fmt, test)` job (required), the caller sets `iac-dir: infra`, root lock file committed and
+  `-lockfile=readonly`.
+- Correction to #21's ADR: "a skipped job satisfies the required check" is GitHub's documented behavior; not yet
+  observed here (this repo's iac job runs from now on).
