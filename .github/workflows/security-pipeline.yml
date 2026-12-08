@@ -199,6 +199,22 @@ jobs:
           tar -xzf "$f" trivy && sudo mv trivy /usr/local/bin/
       - name: Scan with trivy config (report everything)
         run: trivy config "$IAC_DIR" --format sarif --output trivy-config.sarif
+      - name: Make trivy's paths repo-relative
+        # trivy writes `main.tf` relative to the scanned dir (uriBaseId ROOTPATH); code scanning then points at a
+        # file that doesn't exist and posts no PR review thread (found in the #21 break-it). Prefix the dir.
+        run: |
+          python3 - <<'EOF'
+          import json, os, posixpath
+          d = json.load(open("trivy-config.sarif"))
+          for run in d["runs"]:
+              run.pop("originalUriBaseIds", None)
+              for r in run.get("results", []):
+                  for loc in r.get("locations", []):
+                      a = loc["physicalLocation"]["artifactLocation"]
+                      a["uri"] = posixpath.normpath(posixpath.join(os.environ["IAC_DIR"], a["uri"]))
+                      a.pop("uriBaseId", None)
+          json.dump(d, open("trivy-config.sarif", "w"))
+          EOF
       - name: Scan with checkov (report everything except the skip list)
         run: |
           docker run --rm -v "$PWD:/src" -w /src "$CHECKOV_IMAGE" -d "$IAC_DIR" --framework terraform --quiet \
