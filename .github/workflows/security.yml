@@ -46,3 +46,4 @@ jobs:
     with:
       image-name: payroll-api
       smoke-test: scripts/smoke-test.sh
+      iac-dir: tests/iac/naive   # BREAK-IT: scan the planted violations
