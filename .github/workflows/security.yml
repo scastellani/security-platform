@@ -36,6 +36,33 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
 
+  terraform:
+    name: terraform (fmt, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      TF_IMAGE: "hashicorp/terraform@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f" # 1.17.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: fmt
+        run: docker run --rm -v "$PWD:/src" -w /src/infra "$TF_IMAGE" fmt -recursive -check -diff
+      - name: test (mocked AWS provider; this job has no cloud credentials)
+        # Every dir with tests/*.tftest.hcl. Roots commit a lock file and init must match it (provider checksums).
+        run: |
+          for t in infra/*/tests infra/modules/*/tests; do
+            [ -d "$t" ] || continue
+            d=$(dirname "$t")
+            echo "::group::$d"
+            lock=(); [ -f "$d/.terraform.lock.hcl" ] && lock=(-lockfile=readonly)
+            docker run --rm -v "$PWD:/src" -w "/src/$d" "$TF_IMAGE" init -input=false -backend=false "${lock[@]}"
+            docker run --rm -v "$PWD:/src" -w "/src/$d" "$TF_IMAGE" test -no-color
+            echo "::endgroup::"
+          done
+
   security:
     # Same repo, so a local path: a PR that changes the pipeline is tested by that PR.
     # Other repos pin a commit SHA instead (see the header of security-pipeline.yml).
@@ -46,3 +73,4 @@ jobs:
     with:
       image-name: payroll-api
       smoke-test: scripts/smoke-test.sh
+      iac-dir: infra

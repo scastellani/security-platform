@@ -9,6 +9,8 @@ __pycache__/
 sbom*.json
 # terraform
 .terraform/
+# a module's lock file is ignored by the root that uses it; roots commit theirs (provider checksums)
+infra/modules/**/.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 tf.plan
