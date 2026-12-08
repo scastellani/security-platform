@@ -232,6 +232,19 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
 - **Takeaway line:** "No-bypass gates have a cost: when CI is down, nothing ships. You need a written, logged,
   minimal break-glass path, and the discipline not to use it when you don't need to."
 
+### 23. Two IaC scanners, and what neither catches (M3 #21, ADR 0010)
+- **Situation:** payroll infrastructure was about to arrive as Terraform. Which scanner, and what should block?
+- **Action:** planted violations first, then compared. Trivy missed the bucket policy with `Principal: "*"` (the
+  thing that actually makes the bucket public). Checkov caught it, but Checkov OSS has no severities. Neither caught
+  the API port open to `0.0.0.0/0`: both only know SSH/RDP. So: Trivy gates on HIGH/CRITICAL, Checkov gates only on
+  a named list of checks Trivy misses, the noise is skipped centrally with reasons, and our own network rule
+  goes to Rego (#23).
+- **Break-it caught a bug:** the gate went red, but none of Trivy's 9 findings showed up on the PR. Trivy wrote file
+  paths relative to the scanned folder, so code scanning pinned the alerts to a file that doesn't exist. I fixed
+  the paths before upload: 9 Trivy threads appeared, and code scanning's own check went red too.
+- **Takeaway line:** "Scanners catch famous mistakes. Your org's own rule ('nothing public except via the load
+  balancer') needs your own policy. And test the whole path to the developer, not just the exit code."
+
 ---
 
 ## Questions to expect
@@ -311,6 +324,11 @@ Rule: say **"in my lab / on my platform"**, and only claim what's backed by a re
   (status page + a control re-run), open a ticket with a second approver, lift *only* the required-checks rule, merge
   via PR, re-apply the ruleset from git immediately, re-run CI after recovery. Never delete the ruleset or add a
   standing bypass.
+- **Trivy or Checkov for Terraform?** Both, with different jobs. Trivy has severities, so it drives the severity gate.
+  Checkov finds more (it caught a public bucket policy Trivy missed) but OSS has no severities, so it blocks only on a
+  short named list of checks Trivy misses. Neither knows your network policy: write that in Rego on the plan JSON.
+- **How do you keep IaC scanning from drowning teams?** Skip list owned centrally, each entry with a reason; block
+  only on what matters; everything else is a visible finding, not a red build. Measure the noise before tuning more.
 - **Dependabot cooldown?** Version updates wait N days after a release, because malicious or broken releases are
   usually pulled within days. Security updates aren't delayed. Same idea as a cooldown before adopting new scanner versions.
 - **Can Dependabot keep a cookiecutter template current?** Not directly: `{{cookiecutter.x}}` in the directory reads as
@@ -371,3 +389,5 @@ Sources: [Aqua Security](https://www.aquasec.com/blog/trivy-supply-chain-attack-
 - The break-glass runbook was written during a real outage, but I didn't break glass (nothing was urgent), so it's
   undrilled. Say that.
 - The template rollout has one generated service to roll out to (ledger-api). The mechanics are real; the scale isn't.
+- IaC scanning so far has run on a fixture of planted violations, not on real infra (that's #22). The comparison
+  table is one fixture, not a benchmark.

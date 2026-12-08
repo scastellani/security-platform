@@ -227,3 +227,27 @@ Pins past the cooldown: setup-go v7.1.0 (2026-11-17), govulncheck v1.10.0 (2026-
 - **Result:** ledger-api alert #1 `fixed` at 20:12:46 UTC, 0 open alerts; `report` → `go-service d8a54db up to date`.
   #20 closed. Not done: no separate break-it test for the SARIF filter (a non-suppressed finding should still reach
   code scanning). The step only removes results that carry `suppressions`, but I didn't prove that in CI.
+
+## 2026-12-07: #20 break-it for the SARIF filter (ledger-api PR #5, closed)
+- Added an unsuppressed `w.Write([]byte(r.URL.Query().Get("q")))` next to the suppressed `/metrics` write.
+- Result: semgrep analysis on the PR had results=1 (only the new one); summary `suppressed in code: 1`;
+  alert #23 at server.go:195; a review thread from github-advanced-security; PR `BLOCKED`. The filter hides only
+  what the code suppresses. All CI checks still passed (WARNING severity, gate blocks on ERROR); the block is the thread.
+
+## 2026-12-07: M3 #21 Terraform scanning in CI (break-it PR #84, closed)
+- Fixture with planted violations: `tests/iac/naive/main.tf` (public bucket via policy + access block off,
+  SSH and port 8000 from 0.0.0.0/0, egress anywhere). Local scans, pinned: Trivy 0.76.2, Checkov 3.4.14 (digest).
+- Trivy: 9 failures: 6 HIGH, 1 CRITICAL (egress), 1 MEDIUM, 1 LOW. Checkov: 15 failed / 10 passed.
+  **Trivy missed the `Principal: "*"` bucket policy; both missed port 8000 open to the world** (both only check
+  SSH/RDP). Checkov OSS: severity `None` on every check.
+- Pipeline job `iac (trivy config + checkov)`, input `iac-dir` (skipped when empty). Gate: Trivy HIGH/CRITICAL;
+  Checkov `--soft-fail --hard-fail-on CKV_AWS_70` (tested: exit 1 with it failing, 0 with an unrelated ID).
+  Skip list with reasons: CKV_AWS_144, CKV2_AWS_62, CKV2_AWS_61, CKV2_AWS_5. Semgrep p/default on the .tf: 0 results.
+- Side fix: the template check compared the rendered service with *this branch's* pipeline. Adding a job would
+  have failed it ("not enforced: security / iac", reproduced locally). `scripts/pinned-pipeline.sh` now reads
+  the pipeline at the SHA the service pins (dd1607b) → passes.
+- Break-it PR #84 (caller `iac-dir: tests/iac/naive`): both gate steps `failure`. **But only 11 Checkov review
+  threads, 0 Trivy**: trivy-config alerts pointed at `main.tf:21` (uri relative to the scanned dir, uriBaseId
+  ROOTPATH). Fix: rewrite uris repo-relative before upload. Re-run: 11 Checkov + 9 Trivy threads, and code
+  scanning's own "Trivy" check now fails too (it passed before because no alert mapped onto the diff).
+- Escaping slips again (Python heredocs ate `\` continuations twice); switched to the Edit tool for those lines.

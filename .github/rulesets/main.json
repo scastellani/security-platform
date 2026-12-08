@@ -54,6 +54,10 @@
             "integration_id": 15368
           },
           {
+            "context": "security / iac (trivy config + checkov)",
+            "integration_id": 15368
+          },
+          {
             "context": "security / container (trivy image)",
             "integration_id": 15368
           },

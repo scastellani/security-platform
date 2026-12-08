@@ -60,9 +60,11 @@ jobs:
 
       - name: Required checks match the workflows (this repo and the generated service)
         # A required check nobody reports blocks every merge; a job not required isn't enforced (PR #71 → #75).
+        # The generated service is checked against the pipeline version it pins, not this branch's (#21).
         run: |
           python scripts/check-required-checks.py . .github/workflows/security-pipeline.yml
-          python scripts/check-required-checks.py "$RUNNER_TEMP/out/template-check" .github/workflows/security-pipeline.yml
+          bash scripts/pinned-pipeline.sh "$RUNNER_TEMP/out/template-check" > "$RUNNER_TEMP/pinned-pipeline.yml"
+          python scripts/check-required-checks.py "$RUNNER_TEMP/out/template-check" "$RUNNER_TEMP/pinned-pipeline.yml"
 
       - name: Generated service tests
         working-directory: ${{ runner.temp }}/out/template-check
@@ -123,7 +125,9 @@ jobs:
           if grep -rnE '\{\{ *cookiecutter|\{%' . ; then echo "::error::unrendered Jinja"; exit 1; fi
 
       - name: Required checks match the generated workflows
-        run: python scripts/check-required-checks.py "$RUNNER_TEMP/out/template-check" .github/workflows/security-pipeline.yml
+        run: |
+          bash scripts/pinned-pipeline.sh "$RUNNER_TEMP/out/template-check" > "$RUNNER_TEMP/pinned-pipeline.yml"
+          python scripts/check-required-checks.py "$RUNNER_TEMP/out/template-check" "$RUNNER_TEMP/pinned-pipeline.yml"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
